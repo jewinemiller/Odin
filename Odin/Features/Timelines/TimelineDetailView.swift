@@ -176,7 +176,12 @@ struct TimelineDetailView: View {
 
     private var newAgeSheet: some View {
         let defaultName = timeline.nextAgeDefaultName
-        return AgeFormSheet(title: "New Age", confirmTitle: "Add", defaultName: defaultName) { draft in
+        return AgeFormSheet(
+            title: "New Age",
+            confirmTitle: "Add",
+            defaultName: defaultName,
+            suggestedEras: timeline.usedEras
+        ) { draft in
             let age = draft.makeAge(defaultName: defaultName)
             context.insert(age)
             timeline.append(age)
@@ -189,6 +194,7 @@ struct TimelineDetailView: View {
             title: "Edit Age",
             confirmTitle: "Save",
             defaultName: age.displayName,
+            suggestedEras: timeline.usedEras,
             draft: AgeDraft(age),
             onDelete: canDelete ? { delete(age) } : nil
         ) { draft in

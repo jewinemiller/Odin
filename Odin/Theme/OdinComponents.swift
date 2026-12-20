@@ -210,3 +210,39 @@ struct TurningPointBadge: View {
         .overlay(Capsule().strokeBorder(Color.odinGold.opacity(0.7), lineWidth: 0.75))
     }
 }
+
+// MARK: - Year field
+
+/// A whole-number year entry that can be emptied while typing. `year` is nil while the text
+/// isn't a year (empty, or only "-"), so forms can refuse to save. Accepts digits and a leading minus.
+struct OdinYearField: View {
+    @Binding var year: Int?
+    var prompt = "0"
+
+    @State private var text: String
+
+    init(year: Binding<Int?>, prompt: String = "0") {
+        _year = year
+        self.prompt = prompt
+        _text = State(initialValue: year.wrappedValue.map(String.init) ?? "")
+    }
+
+    var body: some View {
+        TextField(prompt, text: $text)
+            .keyboardType(.numbersAndPunctuation)
+            .onChange(of: text) { _, new in accept(new) }
+    }
+
+    private func accept(_ input: String) {
+        let cleaned = Self.sanitize(input)
+        if cleaned != input { text = cleaned }
+        year = Int(cleaned)
+    }
+
+    /// Keeps digits, plus a minus sign only at the start.
+    private static func sanitize(_ input: String) -> String {
+        let isNegative = input.hasPrefix("-")
+        let digits = input.filter(\.isASCII).filter(\.isNumber)
+        return isNegative ? "-" + digits : digits
+    }
+}

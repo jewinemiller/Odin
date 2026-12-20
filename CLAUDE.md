@@ -37,7 +37,7 @@ World ──< Timeline ──< TimelineAge ──< TimelineEvent
 
 - **World:** name, summary. Has many timelines (cascade delete).
 - **Timeline:** name, summary. Belongs to one world. A world can have several, for different cultures, regions or parallel stories. Has many ages and many events (cascade delete). Every timeline has at least one age: the first is made with the timeline. Its `startYear`/`era`/`eraBeforeYear` fields are legacy, read only by `ensureAges` to build a first age for old timelines.
-- **TimelineAge:** one age of a timeline with its own calendar: `name` (defaults to "The First Age", "The Second Age", …), `era` (label written with every year, e.g. "CE", "BC", "T.A."; empty means plain "Year N"), `eraBeforeYear` ("AD 1066" vs "1066 CE"), `countsDown` (years shrink as time passes, as with BC), `startYear` (first event defaults to it), `order`. Years restart in each age. Deleting an age deletes its events; the last age can't be deleted.
+- **TimelineAge:** one age of a timeline with its own calendar: `name` (defaults to "The First Age", "The Second Age", …), `era` (label written with every year, e.g. "CE", "BC", "T.A."; empty means plain "Year N"), `eraBeforeYear` ("AD 1066" vs "1066 CE"), `countsDown` (years shrink as time passes, as with BC), `startYear` (defaults to 0; the first event defaults to it), `order`. Years restart in each age. Deleting an age deletes its events; the last age can't be deleted.
 - **TimelineEvent:** title, summary, `year` (Int, may be negative), `dateDetail` (free text, such as "late autumn"), `isTurningPoint`. Belongs to one timeline and one age. Events sort by age `order`, then by year (descending when the age counts down).
 - Format years through `TimelineAge.formatYear` / `TimelineEvent.displayYear`, never by hand.
 - `OdinStore.migrate` runs at launch and brings older data up to the current model (currently: `Timeline.ensureAges`). Add future data fixes there.
@@ -73,7 +73,7 @@ All styling lives in `Odin/Theme/`. Use it; don't hard-code colours, fonts or on
 - **Buttons** (`OdinButtonStyles.swift`): `.buttonStyle(.odinPrimary)` and `.buttonStyle(.odinSecondary)`.
 - **UIKit chrome** (`OdinAppearance.swift`): navigation bar fonts and colours, applied at launch.
 - **Layout** (`OdinLayout.swift`): every screen is designed for three widths through `AdaptiveLayout` / `LayoutClass`: `compact` (standard iPhone or folded Duo), `regular` (Duo unfolded, portrait) and `wide` (Duo unfolded, landscape). `FlowLayout` wraps chips.
-- **Components** (`OdinComponents.swift`): `OdinPanel`, `OdinInfobox`, `OdinChip`, `OdinField`, `OdinMonogram`, `OdinLinkRow`, `OdinBulletList`, `TurningPointBadge`.
+- **Components** (`OdinComponents.swift`): `OdinPanel`, `OdinInfobox`, `OdinChip`, `OdinField`, `OdinMonogram`, `OdinLinkRow`, `OdinBulletList`, `TurningPointBadge`, `OdinYearField` (use it for every year entry: it can be emptied while typing and reports nil, and forms must not save without a year).
 - **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `NameAndSummaryFields`, `NameAndSummarySheet`, `.odinReadableWidth()`.
 
 ## Design Reference

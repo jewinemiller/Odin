@@ -14,7 +14,7 @@ final class TimelineAge {
     /// Whether years get smaller as time passes, as with BC.
     var countsDown: Bool = false
     /// The year the age begins. The first event added to it defaults to this year.
-    var startYear: Int = 1
+    var startYear: Int = 0
     /// Position among the timeline's ages, earliest first.
     var order: Int = 0
     var createdAt: Date = Date()
@@ -24,7 +24,7 @@ final class TimelineAge {
     @Relationship(deleteRule: .cascade, inverse: \TimelineEvent.age)
     var events: [TimelineEvent]? = []
 
-    init(name: String, era: String = "", eraBeforeYear: Bool = false, countsDown: Bool = false, startYear: Int = 1) {
+    init(name: String, era: String = "", eraBeforeYear: Bool = false, countsDown: Bool = false, startYear: Int = 0) {
         self.name = name
         self.era = era
         self.eraBeforeYear = eraBeforeYear
@@ -64,6 +64,11 @@ final class TimelineAge {
         return countsDown ? "\(start) · years count down" : start
     }
 
+    /// How this age writes its era, for offering the same era to another age.
+    var eraStyle: EraStyle {
+        EraStyle(era: era, eraBeforeYear: eraBeforeYear, countsDown: countsDown)
+    }
+
     private func position(of event: TimelineEvent) -> Int {
         countsDown ? -event.year : event.year
     }
@@ -82,4 +87,11 @@ final class TimelineAge {
         guard ordinals.indices.contains(index) else { return "Age \(index + 1)" }
         return "The \(ordinals[index]) Age"
     }
+}
+
+/// An era label and the way it is written and counted, as one age uses it.
+struct EraStyle: Hashable {
+    let era: String
+    let eraBeforeYear: Bool
+    let countsDown: Bool
 }

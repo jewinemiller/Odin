@@ -4,9 +4,30 @@ import SwiftUI
 /// Edits an event in place. Changes save as you type.
 struct EventEditorForm: View {
     @Bindable var event: TimelineEvent
+    /// False while the year field is empty. The event keeps its last year until a new one is typed.
+    @Binding var hasValidYear: Bool
     let onDelete: () -> Void
 
     @State private var isConfirmingDelete = false
+    @State private var isYearEmpty = false
+
+    init(event: TimelineEvent, hasValidYear: Binding<Bool> = .constant(true), onDelete: @escaping () -> Void) {
+        self.event = event
+        _hasValidYear = hasValidYear
+        self.onDelete = onDelete
+    }
+
+    /// Writes only real years to the event, and reports when the field holds none.
+    private var year: Binding<Int?> {
+        Binding(
+            get: { event.year },
+            set: { newYear in
+                if let newYear { event.year = newYear }
+                isYearEmpty = newYear == nil
+                hasValidYear = !isYearEmpty
+            }
+        )
+    }
 
     private var era: String { event.age?.era ?? "" }
     private var eraBeforeYear: Bool { event.age?.eraBeforeYear ?? false }
@@ -33,8 +54,7 @@ struct EventEditorForm: View {
     private var yearField: some View {
         HStack(spacing: 6) {
             if eraBeforeYear { eraLabel }
-            TextField("Year", value: $event.year, format: .number.grouping(.never))
-                .keyboardType(.numbersAndPunctuation)
+            OdinYearField(year: year, prompt: "Year")
             if !eraBeforeYear { eraLabel }
         }
     }
@@ -62,6 +82,11 @@ struct EventEditorForm: View {
                 OdinField(label: "When, more exactly") {
                     TextField("Late autumn", text: $event.dateDetail)
                 }
+            }
+            if isYearEmpty {
+                Text("Enter a year for this event.")
+                    .font(.odinCaption)
+                    .foregroundStyle(Color.odinEmber)
             }
             OdinField(label: "Account") {
                 TextField("What happened, and why it mattered", text: $event.summary, axis: .vertical)
@@ -94,11 +119,12 @@ struct EventEditorSheet: View {
     let onDelete: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @State private var hasValidYear = true
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                EventEditorForm(event: event) {
+                EventEditorForm(event: event, hasValidYear: $hasValidYear) {
                     dismiss()
                     onDelete()
                 }
@@ -110,8 +136,10 @@ struct EventEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .disabled(!hasValidYear)
                 }
             }
         }
+        .interactiveDismissDisabled(!hasValidYear)
     }
 }

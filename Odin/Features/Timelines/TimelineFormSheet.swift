@@ -12,7 +12,7 @@ struct TimelineFormSheet: View {
     private let firstAgeName = TimelineAge.defaultName(at: 0)
 
     var body: some View {
-        OdinFormSheet(title: "New Timeline", confirmTitle: "Create", canConfirm: !name.trimmed.isEmpty) {
+        OdinFormSheet(title: "New Timeline", confirmTitle: "Create", canConfirm: !name.trimmed.isEmpty && firstAge.canSave) {
             onCreate(name.trimmed, summary.trimmed, firstAge)
         } content: {
             NameAndSummaryFields(
