@@ -8,10 +8,10 @@ struct ParchmentBackground: View {
         ZStack {
             Color.odinParchment
             RadialGradient(
-                colors: [.clear, Color.odinParchmentDeep.opacity(0.7)],
+                colors: [.clear, Color.odinParchmentDeep.opacity(0.45)],
                 center: .center,
-                startRadius: 120,
-                endRadius: 700
+                startRadius: 220,
+                endRadius: 900
             )
         }
         .ignoresSafeArea()
