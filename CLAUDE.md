@@ -31,12 +31,16 @@ Odin is a native iOS app for generating and editing fantasy worlds and the stori
 Everything is grouped into **Worlds**, the top-level organizing unit.
 
 ```
-World ──< Timeline ──< TimelineEvent
+World ──< Timeline ──< TimelineAge ──< TimelineEvent
+                 └────────────────────< TimelineEvent
 ```
 
 - **World:** name, summary. Has many timelines (cascade delete).
-- **Timeline:** name, summary, and its own calendar: `startYear` (the first event defaults to it), `era` (free text such as "CE", "AD" or "Third Age"; empty means plain "Year N") and `eraBeforeYear` ("AD 1066" vs "1066 CE"). Format years through `Timeline.formatYear` / `TimelineEvent.displayYear`, never by hand. Belongs to one world. A world can have several, for different cultures, regions or parallel stories. Has many events (cascade delete).
-- **TimelineEvent:** title, summary, `year` (Int, may be negative; this is the sort order), `dateDetail` (free text, such as "late autumn"), `isTurningPoint`. Belongs to one timeline.
+- **Timeline:** name, summary. Belongs to one world. A world can have several, for different cultures, regions or parallel stories. Has many ages and many events (cascade delete). Every timeline has at least one age: the first is made with the timeline. Its `startYear`/`era`/`eraBeforeYear` fields are legacy, read only by `ensureAges` to build a first age for old timelines.
+- **TimelineAge:** one age of a timeline with its own calendar: `name` (defaults to "The First Age", "The Second Age", …), `era` (label written with every year, e.g. "CE", "BC", "T.A."; empty means plain "Year N"), `eraBeforeYear` ("AD 1066" vs "1066 CE"), `countsDown` (years shrink as time passes, as with BC), `startYear` (first event defaults to it), `order`. Years restart in each age. Deleting an age deletes its events; the last age can't be deleted.
+- **TimelineEvent:** title, summary, `year` (Int, may be negative), `dateDetail` (free text, such as "late autumn"), `isTurningPoint`. Belongs to one timeline and one age. Events sort by age `order`, then by year (descending when the age counts down).
+- Format years through `TimelineAge.formatYear` / `TimelineEvent.displayYear`, never by hand.
+- `OdinStore.migrate` runs at launch and brings older data up to the current model (currently: `Timeline.ensureAges`). Add future data fixes there.
 
 Rules every model must follow so CloudKit can sync it:
 - Every stored property has a default value or is optional.
