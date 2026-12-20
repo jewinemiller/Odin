@@ -61,7 +61,7 @@ final class EventLink {
         case .after(let years):
             timingKind = TimingKind.after.rawValue
             timingYears = years
-        case .unset, .earlierAge, .laterAge:
+        case .unset, .earlierAge, .laterAge, .earlierInYear, .laterInYear:
             timingKind = TimingKind.unset.rawValue
         }
     }
@@ -84,6 +84,8 @@ enum EventTiming: Equatable {
     case unset
     case sameTime
     case sameYear
+    case earlierInYear
+    case laterInYear
     case before(years: Int)
     case after(years: Int)
     case earlierAge
@@ -96,6 +98,8 @@ enum EventTiming: Equatable {
         case .after(let years): .before(years: years)
         case .earlierAge: .laterAge
         case .laterAge: .earlierAge
+        case .earlierInYear: .laterInYear
+        case .laterInYear: .earlierInYear
         case .unset, .sameTime, .sameYear: self
         }
     }
@@ -106,6 +110,8 @@ enum EventTiming: Equatable {
         case .unset: "Timing not set"
         case .sameTime: "At the same time"
         case .sameYear: "In the same year"
+        case .earlierInYear: "Earlier in the same year"
+        case .laterInYear: "Later in the same year"
         case .before(let years): "\(Self.years(years)) before"
         case .after(let years): "\(Self.years(years)) after"
         case .earlierAge: "In an earlier age"
@@ -134,7 +140,10 @@ enum EventTiming: Equatable {
             return (otherAge.order, otherAge.createdAt) < (age.order, age.createdAt) ? .earlierAge : .laterAge
         }
         let difference = age.position(of: other) - age.position(of: event)
-        if difference == 0 { return .sameYear }
+        if difference == 0 {
+            if other.orderInYear == event.orderInYear { return .sameYear }
+            return other.orderInYear < event.orderInYear ? .earlierInYear : .laterInYear
+        }
         return difference > 0 ? .after(years: difference) : .before(years: -difference)
     }
 }

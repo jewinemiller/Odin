@@ -19,6 +19,7 @@ struct TimelineDetailView: View {
     @State private var showsSidePanel = false
     @State private var isAddingAge = false
     @State private var editingAge: TimelineAge?
+    @State private var isArranging = false
 
     var body: some View {
         AdaptiveLayout { layout in
@@ -37,6 +38,7 @@ struct TimelineDetailView: View {
         .navigationDestination(item: $route) { EventScreen(event: $0.event, startsEditing: $0.startsEditing) }
         .sheet(isPresented: $isEditingTimeline) { editTimelineSheet }
         .sheet(isPresented: $isAddingAge) { newAgeSheet }
+        .sheet(isPresented: $isArranging) { ArrangeEventsSheet(timeline: timeline) }
         .sheet(item: $editingAge) { age in editAgeSheet(age) }
         .confirmationDialog("Delete \(timeline.name)?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete Timeline", role: .destructive) { deleteTimeline() }
@@ -127,12 +129,22 @@ struct TimelineDetailView: View {
                         EventRow(event: event, isSelected: event.id == selectedEvent?.id)
                     }
                     .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("Delete Event", systemImage: "trash", role: .destructive) { delete(event) }
-                    }
+                    .contextMenu { eventMenu(event) }
                 }
             }
         }
+    }
+
+    /// Long-press actions on an event: reorder it within its year, or delete it.
+    @ViewBuilder
+    private func eventMenu(_ event: TimelineEvent) -> some View {
+        if event.canMoveEarlierInYear {
+            Button("Move Earlier in Year", systemImage: "arrow.up") { event.moveInYear(by: -1) }
+        }
+        if event.canMoveLaterInYear {
+            Button("Move Later in Year", systemImage: "arrow.down") { event.moveInYear(by: 1) }
+        }
+        Button("Delete Event", systemImage: "trash", role: .destructive) { delete(event) }
     }
 
     /// Tapping an age's header edits it; holding it offers to add an event there.
@@ -157,6 +169,7 @@ struct TimelineDetailView: View {
             Menu("Timeline", systemImage: "ellipsis") {
                 Button("Edit Timeline", systemImage: "pencil") { isEditingTimeline = true }
                 Button("New Age", systemImage: "hourglass.badge.plus") { isAddingAge = true }
+                Button("Arrange Events", systemImage: "arrow.up.arrow.down") { isArranging = true }
                 Divider()
                 Button("Delete Timeline", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
             }
@@ -228,7 +241,9 @@ struct TimelineDetailView: View {
     private func addEvent(to age: TimelineAge? = nil) {
         timeline.ensureAges(in: context)
         guard let age = age ?? timeline.currentAge else { return }
-        let event = TimelineEvent(year: age.nextYear)
+        let year = age.nextYear
+        let event = TimelineEvent(year: year)
+        event.orderInYear = age.nextOrder(inYear: year)
         context.insert(event)
         event.timeline = timeline
         event.age = age

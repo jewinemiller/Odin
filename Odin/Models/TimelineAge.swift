@@ -36,9 +36,36 @@ final class TimelineAge {
         name.isEmpty ? "Untitled age" : name
     }
 
-    /// Events in the order they happened: descending years when the age counts down.
+    /// Events in the order they happened: by year (descending when the age counts down), then by
+    /// their arranged order within the year.
     var sortedEvents: [TimelineEvent] {
-        (events ?? []).sorted { (position(of: $0), $0.createdAt) < (position(of: $1), $1.createdAt) }
+        (events ?? []).sorted {
+            (position(of: $0), $0.orderInYear, $0.createdAt) < (position(of: $1), $1.orderInYear, $1.createdAt)
+        }
+    }
+
+    /// The events of one year, in their arranged order.
+    func events(inYear year: Int) -> [TimelineEvent] {
+        sortedEvents.filter { $0.year == year }
+    }
+
+    /// The order that puts an event last among the year's events.
+    func nextOrder(inYear year: Int, excluding event: TimelineEvent? = nil) -> Int {
+        let orders = (events ?? []).filter { $0.year == year && $0 != event }.map(\.orderInYear)
+        return (orders.max() ?? -1) + 1
+    }
+
+    /// Runs of events that share a year, in order. Only years with more than one event can be arranged.
+    var sharedYears: [[TimelineEvent]] {
+        var groups: [[TimelineEvent]] = []
+        for event in sortedEvents {
+            if let last = groups.last?.last, last.year == event.year {
+                groups[groups.count - 1].append(event)
+            } else {
+                groups.append([event])
+            }
+        }
+        return groups.filter { $0.count > 1 }
     }
 
     /// The year a new event defaults to: the start of the age, or one year on from its latest event.
