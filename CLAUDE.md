@@ -39,8 +39,9 @@ World ──< Timeline ──< TimelineAge ──< TimelineEvent
 - **Timeline:** name, summary. Belongs to one world. A world can have several, for different cultures, regions or parallel stories. Has many ages and many events (cascade delete). Every timeline has at least one age: the first is made with the timeline. Its `startYear`/`era`/`eraBeforeYear` fields are legacy, read only by `ensureAges` to build a first age for old timelines.
 - **TimelineAge:** one age of a timeline with its own calendar: `name` (defaults to "The First Age", "The Second Age", …), `era` (label written with every year, e.g. "CE", "BC", "T.A."; empty means plain "Year N"), `eraBeforeYear` ("AD 1066" vs "1066 CE"), `countsDown` (years shrink as time passes, as with BC), `startYear` (defaults to 0; the first event defaults to it), `order`. Years restart in each age. Deleting an age deletes its events; the last age can't be deleted.
 - **TimelineEvent:** title, summary, `year` (Int, may be negative), `dateDetail` (free text, such as "late autumn"), `isTurningPoint`. Belongs to one timeline and one age. Events sort by age `order`, then by year (descending when the age counts down).
+- **Event references:** an account (`summary`) can mention any event in the same world as `!reference-name`. `referenceName` is stored on the event: the title lowercased, words joined by dashes, punctuation dropped; later events with the same name get `-2`, `-3`, … It's assigned when editing ends (`EventReferences.commitName`), and renaming rewrites every mention in the world. Stored names mean deleting one event never renumbers another. All parsing, resolving and completion lives in `EventReferences`. Show accounts through `ReferenceText` (links) or `EventReferences.plainText` (previews), never raw.
 - Format years through `TimelineAge.formatYear` / `TimelineEvent.displayYear`, never by hand.
-- `OdinStore.migrate` runs at launch and brings older data up to the current model (currently: `Timeline.ensureAges`). Add future data fixes there.
+- `OdinStore.migrate` runs at launch and brings older data up to the current model (currently: `Timeline.ensureAges`, `World.assignMissingReferenceNames`). Add future data fixes there.
 
 Rules every model must follow so CloudKit can sync it:
 - Every stored property has a default value or is optional.
@@ -59,6 +60,11 @@ Rules every model must follow so CloudKit can sync it:
 - Keep code organized and files focused.
 - Move logic into helper functions when it is used more than once.
 - Avoid nesting unless strictly necessary; prefer early returns and small functions.
+
+## Screens
+
+- **Worlds → World → Timeline → Event** on one `NavigationStack` (rooted in `WorldsView`).
+- **Event page** (`EventPage` / `EventScreen`): opens in view mode; the Edit button in the top-right toolbar switches to the editor (and back with the checkmark). On a phone the event is pushed as its own page; unfolded, `EventPage` fills the timeline's side panel and the Edit button sits in the timeline's toolbar. Following a mention pushes the linked event's page, so Back returns to the previous event. Typing `!` in the Account field shows matching events in a strip above the keyboard.
 
 ## Visual Style
 
