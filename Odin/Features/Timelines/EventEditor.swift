@@ -74,6 +74,7 @@ struct EventEditorForm: View {
             OdinField(label: "Title") {
                 TextField("What happened", text: $event.title)
                     .font(.odinHeadline)
+                    .odinTextInput()
             }
             agePicker
             HStack(alignment: .top, spacing: 12) {
@@ -81,6 +82,7 @@ struct EventEditorForm: View {
                     .frame(width: era.isEmpty ? 110 : 160)
                 OdinField(label: "When") {
                     TextField("Late autumn", text: $event.dateDetail)
+                        .odinTextInput()
                 }
             }
             if isYearEmpty {
@@ -91,6 +93,7 @@ struct EventEditorForm: View {
             OdinField(label: "Account") {
                 TextField("What happened, and why it mattered", text: $event.summary, axis: .vertical)
                     .lineLimit(5...14)
+                    .odinTextInput()
             }
             Toggle(isOn: $event.isTurningPoint) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -107,7 +110,6 @@ struct EventEditorForm: View {
                 .font(.odinLabel)
                 .foregroundStyle(Color.odinEmber)
         }
-        .odinKeyboardDoneButton()
         .confirmationDialog("Delete this event?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete Event", role: .destructive, action: onDelete)
         }
@@ -131,6 +133,7 @@ struct EventEditorSheet: View {
                 }
                 .padding(OdinMetrics.screenPadding)
             }
+            .odinKeyboardBar()
             .odinBackground()
             .navigationTitle(event.title.isEmpty ? "New Event" : "Edit Event")
             .navigationBarTitleDisplayMode(.inline)

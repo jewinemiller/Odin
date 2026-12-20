@@ -74,7 +74,8 @@ All styling lives in `Odin/Theme/`. Use it; don't hard-code colours, fonts or on
 - **UIKit chrome** (`OdinAppearance.swift`): navigation bar fonts and colours, applied at launch.
 - **Layout** (`OdinLayout.swift`): every screen is designed for three widths through `AdaptiveLayout` / `LayoutClass`: `compact` (standard iPhone or folded Duo), `regular` (Duo unfolded, portrait) and `wide` (Duo unfolded, landscape). `FlowLayout` wraps chips.
 - **Components** (`OdinComponents.swift`): `OdinPanel`, `OdinInfobox`, `OdinChip`, `OdinField`, `OdinMonogram`, `OdinLinkRow`, `OdinBulletList`, `TurningPointBadge`, `OdinYearField` (use it for every year entry: it can be emptied while typing and reports nil, and forms must not save without a year).
-- **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `NameAndSummaryFields`, `NameAndSummarySheet`, `.odinKeyboardDoneButton()` (Done bar above the keyboard; every screen with text fields needs it, and `OdinFormSheet` already has it), `.odinReadableWidth()`.
+- **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `NameAndSummaryFields`, `NameAndSummarySheet`, `.odinReadableWidth()`.
+- **Keyboard** (`OdinKeyboard.swift`): the full-width Done bar above the keyboard. Mark every text field with `.odinTextInput()` and add `.odinKeyboardBar()` once at the root of each editing screen (`OdinFormSheet` already has it). Don't use SwiftUI's `.keyboard` toolbar placement; its buttons float and don't match the app.
 
 ## Design Reference
 

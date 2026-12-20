@@ -46,11 +46,11 @@ struct OdinFormSheet<Content: View>: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) { content }
-                    .odinKeyboardDoneButton()
                     .padding(OdinMetrics.screenPadding)
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
             }
+            .odinKeyboardBar()
             .odinBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -82,10 +82,12 @@ struct NameAndSummaryFields: View {
             TextField(namePrompt, text: $name)
                 .font(.odinHeadline)
                 .submitLabel(.done)
+                .odinTextInput()
         }
         OdinField(label: "Description") {
             TextField(summaryPrompt, text: $summary, axis: .vertical)
                 .lineLimit(3...8)
+                .odinTextInput()
         }
     }
 }
@@ -127,28 +129,6 @@ struct NameAndSummarySheet: View {
         }
         .presentationDetents([.medium, .large])
     }
-}
-
-// MARK: - Keyboard
-
-extension View {
-    /// A Done button in a bar across the top of the keyboard, which puts the keyboard away.
-    /// Apply once per editing screen, on the view that holds its text fields.
-    func odinKeyboardDoneButton() -> some View {
-        toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done", action: dismissKeyboard)
-                    .font(.odinLabel)
-            }
-        }
-    }
-}
-
-/// Ends editing in whichever text field has focus.
-@MainActor
-func dismissKeyboard() {
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
 // MARK: - Width
