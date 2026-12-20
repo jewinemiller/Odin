@@ -26,7 +26,6 @@ struct TimelineDetailView: View {
             }
             .onChange(of: layout, initial: true) { _, new in showsSidePanel = new != .compact }
         }
-        .odinKeyboardBar()
         .odinBackground()
         .navigationTitle(timeline.name)
         .navigationBarTitleDisplayMode(.inline)

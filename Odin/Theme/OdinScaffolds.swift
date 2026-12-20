@@ -50,7 +50,6 @@ struct OdinFormSheet<Content: View>: View {
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
             }
-            .odinKeyboardBar()
             .odinBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

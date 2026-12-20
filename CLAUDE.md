@@ -75,7 +75,7 @@ All styling lives in `Odin/Theme/`. Use it; don't hard-code colours, fonts or on
 - **Layout** (`OdinLayout.swift`): every screen is designed for three widths through `AdaptiveLayout` / `LayoutClass`: `compact` (standard iPhone or folded Duo), `regular` (Duo unfolded, portrait) and `wide` (Duo unfolded, landscape). `FlowLayout` wraps chips.
 - **Components** (`OdinComponents.swift`): `OdinPanel`, `OdinInfobox`, `OdinChip`, `OdinField`, `OdinMonogram`, `OdinLinkRow`, `OdinBulletList`, `TurningPointBadge`, `OdinYearField` (use it for every year entry: it can be emptied while typing and reports nil, and forms must not save without a year).
 - **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `NameAndSummaryFields`, `NameAndSummarySheet`, `.odinReadableWidth()`.
-- **Keyboard** (`OdinKeyboard.swift`): the full-width Done bar above the keyboard. Mark every text field with `.odinTextInput()` and add `.odinKeyboardBar()` once at the root of each editing screen (`OdinFormSheet` already has it). Don't use SwiftUI's `.keyboard` toolbar placement; its buttons float and don't match the app.
+- **Keyboard** (`OdinKeyboard.swift`): the Done seal, a checkmark pinned to the top-right corner of the field being edited, which scrolls with it and puts the keyboard away and saves. Mark every text field with `.odinTextInput()` and put it inside an `OdinField` (which shows the seal). Don't use SwiftUI's `.keyboard` toolbar placement.
 
 ## Design Reference
 

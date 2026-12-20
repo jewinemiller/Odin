@@ -133,7 +133,6 @@ struct EventEditorSheet: View {
                 }
                 .padding(OdinMetrics.screenPadding)
             }
-            .odinKeyboardBar()
             .odinBackground()
             .navigationTitle(event.title.isEmpty ? "New Event" : "Edit Event")
             .navigationBarTitleDisplayMode(.inline)
