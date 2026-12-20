@@ -25,8 +25,13 @@ final class TimelineEvent {
         title.isEmpty ? "Untitled event" : title
     }
 
-    /// e.g. "Year 412 · late autumn".
+    /// The year in its timeline's calendar, e.g. "1066 CE".
+    var displayYear: String {
+        timeline?.formatYear(year) ?? "Year \(year)"
+    }
+
+    /// e.g. "1066 CE · late autumn".
     var displayDate: String {
-        dateDetail.isEmpty ? "Year \(year)" : "Year \(year) · \(dateDetail)"
+        dateDetail.isEmpty ? displayYear : "\(displayYear) · \(dateDetail)"
     }
 }

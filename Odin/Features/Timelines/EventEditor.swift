@@ -8,6 +8,29 @@ struct EventEditorForm: View {
 
     @State private var isConfirmingDelete = false
 
+    private var era: String { event.timeline?.era ?? "" }
+    private var eraBeforeYear: Bool { event.timeline?.eraBeforeYear ?? false }
+
+    /// The year, with the timeline's era written on the side it is read.
+    private var yearField: some View {
+        HStack(spacing: 6) {
+            if eraBeforeYear { eraLabel }
+            TextField("Year", value: $event.year, format: .number.grouping(.never))
+                .keyboardType(.numbersAndPunctuation)
+            if !eraBeforeYear { eraLabel }
+        }
+    }
+
+    @ViewBuilder
+    private var eraLabel: some View {
+        if !era.isEmpty {
+            Text(era)
+                .foregroundStyle(Color.odinInkFaded)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             OdinField(label: "Title") {
@@ -15,11 +38,8 @@ struct EventEditorForm: View {
                     .font(.odinHeadline)
             }
             HStack(alignment: .top, spacing: 12) {
-                OdinField(label: "Year") {
-                    TextField("Year", value: $event.year, format: .number.grouping(.never))
-                        .keyboardType(.numbersAndPunctuation)
-                }
-                .frame(width: 110)
+                OdinField(label: "Year") { yearField }
+                    .frame(width: era.isEmpty ? 110 : 160)
                 OdinField(label: "When, more exactly") {
                     TextField("Late autumn", text: $event.dateDetail)
                 }
