@@ -46,4 +46,4 @@ xcrun devicectl device install app --device 00008160-000A035134C00036 \
   build/Build/Products/Debug-iphoneos/Odin.app
 ```
 
-Signing uses the personal development team (`DA5H8W2E6J`), set in the project's build settings.
+Signing uses the paid Apple Developer team `UFE3UFZK58` (identity "Apple Development: Josh Winemiller (2F8TXNLZGQ)", wildcard profile "iOS Team Provisioning Profile: *"). Do not use the free Personal Team (`DA5H8W2E6J`).
