@@ -64,6 +64,7 @@ struct AgeFields: View {
     var body: some View {
         OdinField(label: "Name of the age") {
             TextField(namePrompt, text: $draft.name)
+                .odinTextInput()
         }
         HStack(alignment: .top, spacing: 12) {
             OdinField(label: "Starting year") {
@@ -73,6 +74,7 @@ struct AgeFields: View {
             OdinField(label: "Era") {
                 TextField("CE, T.A.…", text: $draft.era)
                     .textInputAutocapitalization(.characters)
+                    .odinTextInput()
             }
         }
         if !suggestedEras.isEmpty { eraSuggestions }

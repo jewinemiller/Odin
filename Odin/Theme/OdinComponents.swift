@@ -230,6 +230,7 @@ struct OdinYearField: View {
     var body: some View {
         TextField(prompt, text: $text)
             .keyboardType(.numbersAndPunctuation)
+            .odinTextInput()
             .onChange(of: text) { _, new in accept(new) }
     }
 
