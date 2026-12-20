@@ -68,7 +68,8 @@ final class TimelineAge {
         EraStyle(era: era, eraBeforeYear: eraBeforeYear, countsDown: countsDown)
     }
 
-    private func position(of event: TimelineEvent) -> Int {
+    /// Where an event falls in the age's flow of time: its year, negated when the age counts down.
+    func position(of event: TimelineEvent) -> Int {
         countsDown ? -event.year : event.year
     }
 

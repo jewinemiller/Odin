@@ -109,6 +109,7 @@ struct EventPage: View {
     private func finishEditing() {
         accountSelection = nil
         EventReferences.commitName(of: event)
+        event.syncMentionLinks()
     }
 }
 
@@ -138,6 +139,8 @@ private struct EventReadView: View {
             }
             OrnamentDivider().padding(.vertical, 6)
             account
+            LoreSection(event: event, onOpen: onOpenLink)
+                .padding(.top, 18)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

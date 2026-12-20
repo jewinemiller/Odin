@@ -21,6 +21,12 @@ final class TimelineEvent {
     /// The age the event happened in, which gives its year an era.
     var age: TimelineAge?
 
+    /// Links in its Lore, by which end of the link this event is (see `EventLink`). Use `links` for both.
+    @Relationship(deleteRule: .cascade, inverse: \EventLink.source)
+    var outgoingLinks: [EventLink]? = []
+    @Relationship(deleteRule: .cascade, inverse: \EventLink.target)
+    var incomingLinks: [EventLink]? = []
+
     init(title: String = "", year: Int) {
         self.title = title
         self.year = year
