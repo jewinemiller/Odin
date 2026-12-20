@@ -92,7 +92,7 @@ struct WorldDetailView: View {
     }
 
     private var newTimelineSheet: some View {
-        TimelineFormSheet { name, summary, firstAge in
+        TimelineFormSheet(suggestedEras: world.usedEras) { name, summary, firstAge in
             let timeline = Timeline(name: name, summary: summary)
             context.insert(timeline)
             timeline.world = world

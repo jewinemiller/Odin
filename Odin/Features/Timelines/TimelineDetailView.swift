@@ -174,13 +174,18 @@ struct TimelineDetailView: View {
         }
     }
 
+    /// Era suggestions come from every timeline in the world, so ages can share a calendar.
+    private var worldEras: [EraStyle] {
+        timeline.world?.usedEras ?? EraStyle.distinct(in: timeline.sortedAges)
+    }
+
     private var newAgeSheet: some View {
         let defaultName = timeline.nextAgeDefaultName
         return AgeFormSheet(
             title: "New Age",
             confirmTitle: "Add",
             defaultName: defaultName,
-            suggestedEras: timeline.usedEras
+            suggestedEras: worldEras
         ) { draft in
             let age = draft.makeAge(defaultName: defaultName)
             context.insert(age)
@@ -194,7 +199,7 @@ struct TimelineDetailView: View {
             title: "Edit Age",
             confirmTitle: "Save",
             defaultName: age.displayName,
-            suggestedEras: timeline.usedEras,
+            suggestedEras: worldEras,
             draft: AgeDraft(age),
             onDelete: canDelete ? { delete(age) } : nil
         ) { draft in

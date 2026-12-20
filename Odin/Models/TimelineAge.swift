@@ -58,10 +58,9 @@ final class TimelineAge {
         return TimelineAge.format(year: "\(first) – \(last)", era: era, eraBeforeYear: eraBeforeYear)
     }
 
-    /// e.g. "Begins 500 BC · years count down".
+    /// e.g. "Begins 500 BC".
     var calendarDescription: String {
-        let start = "Begins \(formatYear(startYear))"
-        return countsDown ? "\(start) · years count down" : start
+        "Begins \(formatYear(startYear))"
     }
 
     /// How this age writes its era, for offering the same era to another age.
@@ -94,4 +93,12 @@ struct EraStyle: Hashable {
     let era: String
     let eraBeforeYear: Bool
     let countsDown: Bool
+
+    /// The eras the given ages use, in order, one per label (the first age to use a label decides its style).
+    static func distinct(in ages: [TimelineAge]) -> [EraStyle] {
+        var seen = Set<String>()
+        return ages.map(\.eraStyle).filter { style in
+            !style.era.isEmpty && seen.insert(style.era.lowercased()).inserted
+        }
+    }
 }
