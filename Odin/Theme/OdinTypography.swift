@@ -8,6 +8,9 @@ extension Font {
     static let odinBody = Font.system(.body, design: .serif)
     static let odinCaption = Font.system(.footnote, design: .serif).italic()
     static let odinLabel = Font.system(.subheadline, design: .serif, weight: .semibold)
+    static let odinSmallLabel = Font.system(.caption, design: .serif, weight: .semibold)
+    static let odinPageTitle = Font.system(.title, design: .serif, weight: .semibold)
+    static let odinChip = Font.system(.footnote, design: .serif, weight: .medium)
 }
 
 extension View {

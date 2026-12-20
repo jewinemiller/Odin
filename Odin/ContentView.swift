@@ -19,11 +19,25 @@ struct ContentView: View {
                         systemImage: "book.closed"
                     )
                     actions
+                    OdinSectionHeader(title: "Design Mockups")
+                        .padding(.top, 8)
+                    ForEach(MockupPage.allCases) { page in
+                        NavigationLink(value: page) { MockupRow(page: page) }
+                            .buttonStyle(.plain)
+                    }
                 }
                 .padding(OdinMetrics.screenPadding)
             }
             .odinBackground()
+            .navigationDestination(for: MockupPage.self) { $0.screen }
         }
+        .task { await runSnapshotsIfRequested() }
+    }
+
+    private func runSnapshotsIfRequested() async {
+        #if DEBUG
+        if MockupSnapshotter.isRequested { await MockupSnapshotter.run() }
+        #endif
     }
 
     private var header: some View {

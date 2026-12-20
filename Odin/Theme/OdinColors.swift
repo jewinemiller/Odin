@@ -3,9 +3,9 @@ import SwiftUI
 /// The Odin palette: parchment, ink, forest and gold leaf, like an illuminated map.
 extension Color {
     // Surfaces
-    static let odinParchment = Color(hex: 0xF4ECD8)      // app background
-    static let odinParchmentDeep = Color(hex: 0xE8DCBF)  // background vignette, pressed states
-    static let odinVellum = Color(hex: 0xFBF7EC)         // cards and raised surfaces
+    static let odinParchment = Color(hex: 0xF8F3E7)      // app background: fresh, lightly tanned parchment
+    static let odinParchmentDeep = Color(hex: 0xEDE4D0)  // background vignette, pressed states, input wells
+    static let odinVellum = Color(hex: 0xFDFBF6)         // cards and raised surfaces
 
     // Text
     static let odinInk = Color(hex: 0x2B2118)            // primary text
@@ -18,6 +18,7 @@ extension Color {
     static let odinGold = Color(hex: 0xB08D3C)           // ornament, borders, highlights
     static let odinGoldLeaf = Color(hex: 0xE0C27A)       // ornament on dark surfaces
     static let odinEmber = Color(hex: 0x7A2E2E)          // destructive actions, warnings
+    static let odinTide = Color(hex: 0x5E7F80)           // water on maps
 
     init(hex: UInt32, opacity: Double = 1) {
         self.init(
