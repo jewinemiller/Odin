@@ -69,7 +69,27 @@ struct OdinFormSheet<Content: View>: View {
     }
 }
 
-/// Name and description form, shared by worlds and timelines.
+/// Name and description fields, shared by every form that names something.
+struct NameAndSummaryFields: View {
+    @Binding var name: String
+    @Binding var summary: String
+    let namePrompt: String
+    let summaryPrompt: String
+
+    var body: some View {
+        OdinField(label: "Name") {
+            TextField(namePrompt, text: $name)
+                .font(.odinHeadline)
+                .submitLabel(.done)
+        }
+        OdinField(label: "Description") {
+            TextField(summaryPrompt, text: $summary, axis: .vertical)
+                .lineLimit(3...8)
+        }
+    }
+}
+
+/// A sheet with only a name and a description, such as for a world.
 struct NameAndSummarySheet: View {
     let title: String
     let confirmTitle: String
@@ -98,23 +118,11 @@ struct NameAndSummarySheet: View {
         _summary = State(initialValue: summary)
     }
 
-    private var trimmedName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     var body: some View {
-        OdinFormSheet(title: title, confirmTitle: confirmTitle, canConfirm: !trimmedName.isEmpty) {
-            onSave(trimmedName, summary.trimmingCharacters(in: .whitespacesAndNewlines))
+        OdinFormSheet(title: title, confirmTitle: confirmTitle, canConfirm: !name.trimmed.isEmpty) {
+            onSave(name.trimmed, summary.trimmed)
         } content: {
-            OdinField(label: "Name") {
-                TextField(namePrompt, text: $name)
-                    .font(.odinHeadline)
-                    .submitLabel(.done)
-            }
-            OdinField(label: "Description") {
-                TextField(summaryPrompt, text: $summary, axis: .vertical)
-                    .lineLimit(3...8)
-            }
+            NameAndSummaryFields(name: $name, summary: $summary, namePrompt: namePrompt, summaryPrompt: summaryPrompt)
         }
         .presentationDetents([.medium, .large])
     }

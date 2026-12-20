@@ -15,6 +15,7 @@ Odin is a native iOS app for generating and editing fantasy worlds and the stori
 - `Odin/Models/`: SwiftData models and `OdinStore` (the model container)
 - `Odin/Features/<Feature>/`: screens, one folder per feature
 - `Odin/Theme/`: the design system (see Visual Style)
+- `Odin/Support/`: small shared helpers, such as `String.trimmed`
 - `Odin/Mockups/`: design mockups, reference only
 - `Tools/`: scripts, such as the icon generator
 
@@ -34,7 +35,7 @@ World ──< Timeline ──< TimelineEvent
 ```
 
 - **World:** name, summary. Has many timelines (cascade delete).
-- **Timeline:** name, summary. Belongs to one world. A world can have several, for different cultures, regions or parallel stories. Has many events (cascade delete).
+- **Timeline:** name, summary, and its own calendar: `startYear` (the first event defaults to it), `era` (free text such as "CE", "AD" or "Third Age"; empty means plain "Year N") and `eraBeforeYear` ("AD 1066" vs "1066 CE"). Format years through `Timeline.formatYear` / `TimelineEvent.displayYear`, never by hand. Belongs to one world. A world can have several, for different cultures, regions or parallel stories. Has many events (cascade delete).
 - **TimelineEvent:** title, summary, `year` (Int, may be negative; this is the sort order), `dateDetail` (free text, such as "late autumn"), `isTurningPoint`. Belongs to one timeline.
 
 Rules every model must follow so CloudKit can sync it:
@@ -69,7 +70,7 @@ All styling lives in `Odin/Theme/`. Use it; don't hard-code colours, fonts or on
 - **UIKit chrome** (`OdinAppearance.swift`): navigation bar fonts and colours, applied at launch.
 - **Layout** (`OdinLayout.swift`): every screen is designed for three widths through `AdaptiveLayout` / `LayoutClass`: `compact` (standard iPhone or folded Duo), `regular` (Duo unfolded, portrait) and `wide` (Duo unfolded, landscape). `FlowLayout` wraps chips.
 - **Components** (`OdinComponents.swift`): `OdinPanel`, `OdinInfobox`, `OdinChip`, `OdinField`, `OdinMonogram`, `OdinLinkRow`, `OdinBulletList`, `TurningPointBadge`.
-- **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `NameAndSummarySheet`, `.odinReadableWidth()`.
+- **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `NameAndSummaryFields`, `NameAndSummarySheet`, `.odinReadableWidth()`.
 
 ## Design Reference
 

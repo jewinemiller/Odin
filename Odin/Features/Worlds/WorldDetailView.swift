@@ -92,13 +92,9 @@ struct WorldDetailView: View {
     }
 
     private var newTimelineSheet: some View {
-        NameAndSummarySheet(
-            title: "New Timeline",
-            confirmTitle: "Create",
-            namePrompt: "The Reckoning of the March",
-            summaryPrompt: "Whose history this timeline follows"
-        ) { name, summary in
-            let timeline = Timeline(name: name, summary: summary)
+        TimelineFormSheet(title: "New Timeline", confirmTitle: "Create") { draft in
+            let timeline = Timeline(name: draft.name)
+            draft.apply(to: timeline)
             context.insert(timeline)
             timeline.world = world
         }
@@ -156,7 +152,6 @@ private struct TimelineCard: View {
     private var detailLine: String {
         let count = timeline.events?.count ?? 0
         let events = count == 1 ? "1 event" : "\(count) events"
-        guard let span = timeline.spanDescription else { return events }
-        return "\(events) · \(span)"
+        return "\(events) · \(timeline.spanDescription)"
     }
 }

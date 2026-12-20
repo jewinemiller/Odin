@@ -91,7 +91,7 @@ struct TimelineDetailView: View {
             if events.isEmpty {
                 OdinEmptyState(
                     title: "An empty age",
-                    message: "Events you add appear here in order of their year.",
+                    message: "Events you add appear here in order of their year. This timeline begins in \(timeline.formatYear(timeline.startYear)).",
                     actionTitle: "Add the First Event"
                 ) { addEvent(then: onSelect) }
             } else {
@@ -127,16 +127,8 @@ struct TimelineDetailView: View {
     }
 
     private var editTimelineSheet: some View {
-        NameAndSummarySheet(
-            title: "Edit Timeline",
-            confirmTitle: "Save",
-            namePrompt: "Timeline name",
-            summaryPrompt: "Whose history this timeline follows",
-            name: timeline.name,
-            summary: timeline.summary
-        ) { name, summary in
-            timeline.name = name
-            timeline.summary = summary
+        TimelineFormSheet(title: "Edit Timeline", confirmTitle: "Save", draft: TimelineDraft(timeline)) { draft in
+            draft.apply(to: timeline)
         }
     }
 
@@ -148,9 +140,9 @@ struct TimelineDetailView: View {
         if !showsSidePanel { sheetEvent = event }
     }
 
-    /// New events land one year after the latest event, so they appear at the end.
+    /// The first event lands in the timeline's starting year; later ones a year after the latest, so they appear at the end.
     private func addEvent(then open: (TimelineEvent) -> Void) {
-        let nextYear = (timeline.sortedEvents.last?.year ?? 0) + 1
+        let nextYear = timeline.sortedEvents.last.map { $0.year + 1 } ?? timeline.startYear
         let event = TimelineEvent(year: nextYear)
         context.insert(event)
         event.timeline = timeline
