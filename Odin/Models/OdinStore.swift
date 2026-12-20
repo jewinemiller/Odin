@@ -5,7 +5,7 @@ import SwiftData
 /// `cloudKitDatabase: .automatic` syncs to the user's private iCloud database whenever the
 /// app is signed with an iCloud container entitlement, and stays local-only when it isn't.
 enum OdinStore {
-    static let schema = Schema([World.self, Timeline.self, TimelineAge.self, TimelineEvent.self])
+    static let schema = Schema([World.self, Timeline.self, TimelineAge.self, TimelineEvent.self, EventLink.self])
 
     static func makeContainer() -> ModelContainer {
         let configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .automatic)
@@ -24,6 +24,7 @@ enum OdinStore {
         timelines.forEach { $0.ensureAges(in: context) }
         let worlds = (try? context.fetch(FetchDescriptor<World>())) ?? []
         worlds.forEach { $0.assignMissingReferenceNames() }
+        worlds.flatMap(\.allEvents).forEach { $0.syncMentionLinks() }
         try? context.save()
     }
 }

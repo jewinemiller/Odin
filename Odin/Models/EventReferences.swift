@@ -96,6 +96,15 @@ enum EventReferences {
         .joined()
     }
 
+    /// The names an account mentions, each once, in order.
+    static func mentionedNames(in text: String) -> [String] {
+        var seen = Set<String>()
+        return segments(in: text).compactMap { segment in
+            guard case .reference(let name) = segment, seen.insert(name).inserted else { return nil }
+            return name
+        }
+    }
+
     static func event(named name: String, in world: World) -> TimelineEvent? {
         world.allEvents.first { $0.referenceName == name }
     }
