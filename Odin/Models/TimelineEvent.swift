@@ -12,6 +12,9 @@ final class TimelineEvent {
     /// Optional free-text detail about when, such as "late autumn" or "the third night of the siege".
     var dateDetail: String = ""
     var isTurningPoint: Bool = false
+    /// How other events link to this one in their accounts, as `!reference-name`. Unique within the world;
+    /// assigned when the event is named (see `EventReferences.commitName`), empty while untitled.
+    var referenceName: String = ""
     var createdAt: Date = Date()
 
     var timeline: Timeline?

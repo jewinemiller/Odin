@@ -26,6 +26,19 @@ final class World {
         (timelines ?? []).sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// Every event in every timeline of the world, oldest first.
+    var allEvents: [TimelineEvent] {
+        (timelines ?? []).flatMap { $0.events ?? [] }.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Gives every named event without a reference name one, in creation order, so earlier events
+    /// keep the plain name and later duplicates get the numbered ones.
+    func assignMissingReferenceNames() {
+        for event in allEvents where event.referenceName.isEmpty && !event.title.trimmed.isEmpty {
+            event.referenceName = EventReferences.uniqueName(for: event, in: self)
+        }
+    }
+
     /// Every era the world's ages use, across all its timelines, offered when making a new age.
     var usedEras: [EraStyle] {
         EraStyle.distinct(in: sortedTimelines.flatMap(\.sortedAges))

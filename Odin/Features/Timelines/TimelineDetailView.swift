@@ -1,15 +1,19 @@
 import SwiftData
 import SwiftUI
 
-/// One timeline: its events in order along a rail, and an editor for the selected event.
-/// On a phone the editor opens as a sheet; unfolded, it sits beside the timeline.
+/// One timeline: its events in order along a rail, grouped by age.
+/// On a phone an event opens as its own page; unfolded, its page sits beside the timeline.
 struct TimelineDetailView: View {
     let timeline: Timeline
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var selectedEvent: TimelineEvent?
-    @State private var sheetEvent: TimelineEvent?
+    /// The event page pushed on a phone.
+    @State private var route: EventRoute?
+    /// Whether the side panel's event is being edited.
+    @State private var isEditingPanel = false
+    @State private var panelHasValidYear = true
     @State private var isEditingTimeline = false
     @State private var isConfirmingDelete = false
     @State private var showsSidePanel = false
@@ -30,9 +34,7 @@ struct TimelineDetailView: View {
         .navigationTitle(timeline.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .sheet(item: $sheetEvent) { event in
-            EventEditorSheet(event: event) { delete(event) }
-        }
+        .navigationDestination(item: $route) { EventScreen(event: $0.event, startsEditing: $0.startsEditing) }
         .sheet(isPresented: $isEditingTimeline) { editTimelineSheet }
         .sheet(isPresented: $isAddingAge) { newAgeSheet }
         .sheet(item: $editingAge) { age in editAgeSheet(age) }
@@ -47,7 +49,7 @@ struct TimelineDetailView: View {
 
     private var compact: some View {
         ScrollView {
-            eventList(onSelect: openEditor)
+            eventList()
                 .padding(OdinMetrics.screenPadding)
         }
     }
@@ -55,36 +57,34 @@ struct TimelineDetailView: View {
     private func split(_ layout: LayoutClass) -> some View {
         HStack(alignment: .top, spacing: 20) {
             ScrollView {
-                eventList(onSelect: openEditor)
+                eventList()
                     .padding(.vertical, OdinMetrics.screenPadding)
             }
             .frame(width: layout == .wide ? 390 : 300)
-            ScrollView {
-                editorPanel.padding(.vertical, OdinMetrics.screenPadding)
-            }
+            eventPanel
         }
         .padding(.horizontal, OdinMetrics.screenPadding)
     }
 
+    /// The selected event's page, read or edited in place.
     @ViewBuilder
-    private var editorPanel: some View {
+    private var eventPanel: some View {
         if let event = selectedEvent, event.timeline != nil {
-            EventEditorForm(event: event) { delete(event) }
-                .odinCard(padding: 20)
+            EventPage(event: event, isEditing: $isEditingPanel, hasValidYear: $panelHasValidYear) { delete(event) }
                 .id(event.id)
         } else {
-            Text(timeline.events?.isEmpty ?? true ? "Add an event to begin this timeline." : "Choose an event to edit it.")
+            Text(timeline.events?.isEmpty ?? true ? "Add an event to begin this timeline." : "Choose an event to read it.")
                 .font(.odinCaption)
                 .foregroundStyle(Color.odinInkFaded)
                 .frame(maxWidth: .infinity)
-                .padding(.top, 60)
+                .padding(.top, 60 + OdinMetrics.screenPadding)
         }
     }
 
     // MARK: Event list
 
     @ViewBuilder
-    private func eventList(onSelect: @escaping (TimelineEvent) -> Void) -> some View {
+    private func eventList() -> some View {
         let ages = timeline.sortedAges
         VStack(alignment: .leading, spacing: 16) {
             if !timeline.summary.isEmpty {
@@ -93,16 +93,16 @@ struct TimelineDetailView: View {
                     .foregroundStyle(Color.odinInkFaded)
             }
             if timeline.sortedEvents.isEmpty && ages.count <= 1 {
-                ForEach(ages) { age in ageHeader(age, onSelect: onSelect) }
+                ForEach(ages) { age in ageHeader(age) }
                 OdinEmptyState(
                     title: "An empty age",
                     message: "Events you add appear here in the order they happened.",
                     actionTitle: "Add the First Event"
-                ) { addEvent(then: onSelect) }
+                ) { addEvent() }
             } else {
-                ForEach(ages) { age in ageSection(age, onSelect: onSelect) }
+                ForEach(ages) { age in ageSection(age) }
                 HStack(spacing: 12) {
-                    Button("Add Event") { addEvent(then: onSelect) }
+                    Button("Add Event") { addEvent() }
                     Button("Add Age") { isAddingAge = true }
                 }
                 .buttonStyle(.odinSecondary)
@@ -111,10 +111,10 @@ struct TimelineDetailView: View {
     }
 
     /// An age's header followed by its events on the rail.
-    private func ageSection(_ age: TimelineAge, onSelect: @escaping (TimelineEvent) -> Void) -> some View {
+    private func ageSection(_ age: TimelineAge) -> some View {
         let events = age.sortedEvents
         return VStack(alignment: .leading, spacing: 10) {
-            ageHeader(age, onSelect: onSelect)
+            ageHeader(age)
             if events.isEmpty {
                 Text("No events in this age yet.")
                     .font(.odinCaption)
@@ -123,7 +123,7 @@ struct TimelineDetailView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(events) { event in
-                    Button { onSelect(event) } label: {
+                    Button { open(event) } label: {
                         EventRow(event: event, isSelected: event.id == selectedEvent?.id)
                     }
                     .buttonStyle(.plain)
@@ -136,11 +136,11 @@ struct TimelineDetailView: View {
     }
 
     /// Tapping an age's header edits it; holding it offers to add an event there.
-    private func ageHeader(_ age: TimelineAge, onSelect: @escaping (TimelineEvent) -> Void) -> some View {
+    private func ageHeader(_ age: TimelineAge) -> some View {
         Button { editingAge = age } label: { AgeHeader(age: age) }
             .buttonStyle(.plain)
             .contextMenu {
-                Button("Add Event to This Age", systemImage: "plus") { addEvent(to: age, then: onSelect) }
+                Button("Add Event to This Age", systemImage: "plus") { addEvent(to: age) }
                 Button("Edit Age", systemImage: "pencil") { editingAge = age }
             }
     }
@@ -150,7 +150,10 @@ struct TimelineDetailView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("Add Event", systemImage: "plus") { addEvent(then: openEditor) }
+            if showsSidePanel, selectedEvent != nil {
+                EventEditButton(isEditing: $isEditingPanel, canFinish: panelHasValidYear)
+            }
+            Button("Add Event", systemImage: "plus") { addEvent() }
             Menu("Timeline", systemImage: "ellipsis") {
                 Button("Edit Timeline", systemImage: "pencil") { isEditingTimeline = true }
                 Button("New Age", systemImage: "hourglass.badge.plus") { isAddingAge = true }
@@ -209,27 +212,31 @@ struct TimelineDetailView: View {
 
     // MARK: Actions
 
-    /// Opens the editor the current layout uses: the side panel if one is showing, else a sheet.
-    private func openEditor(_ event: TimelineEvent) {
+    /// Opens an event where the layout shows it: in the side panel if there is one, else as its own page.
+    private func open(_ event: TimelineEvent, editing: Bool = false) {
         selectedEvent = event
-        if !showsSidePanel { sheetEvent = event }
+        if showsSidePanel {
+            isEditingPanel = editing
+            panelHasValidYear = true
+        } else {
+            route = EventRoute(event: event, startsEditing: editing)
+        }
     }
 
     /// Adds an event to an age, the latest one unless another is given. It lands at the age's
     /// starting year, or a year on from the age's latest event, so it appears at the end.
-    private func addEvent(to age: TimelineAge? = nil, then open: (TimelineEvent) -> Void) {
+    private func addEvent(to age: TimelineAge? = nil) {
         timeline.ensureAges(in: context)
         guard let age = age ?? timeline.currentAge else { return }
         let event = TimelineEvent(year: age.nextYear)
         context.insert(event)
         event.timeline = timeline
         event.age = age
-        open(event)
+        open(event, editing: true)
     }
 
     private func delete(_ event: TimelineEvent) {
         if selectedEvent?.id == event.id { selectedEvent = nil }
-        if sheetEvent?.id == event.id { sheetEvent = nil }
         context.delete(event)
     }
 
@@ -297,7 +304,7 @@ private struct EventRow: View {
                 .font(.odinHeadline)
                 .foregroundStyle(event.title.isEmpty ? Color.odinInkGhost : Color.odinInk)
             if !event.summary.isEmpty {
-                Text(event.summary)
+                Text(EventReferences.plainText(event.summary, in: event.timeline?.world))
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
                     .lineLimit(2)

@@ -9,8 +9,9 @@ import SwiftUI
 
 extension View {
     /// Marks a text field so the field box around it shows the Done seal while it is being edited.
-    func odinTextInput() -> some View {
-        modifier(TextInputFocusModifier())
+    /// `onFocusChange` hears when the field starts or stops being edited.
+    func odinTextInput(onFocusChange: ((Bool) -> Void)? = nil) -> some View {
+        modifier(TextInputFocusModifier(onFocusChange: onFocusChange))
     }
 
     /// Pins the Done seal to this view's top-right corner while a marked text field inside it is focused.
@@ -35,12 +36,14 @@ private struct TextInputFocusKey: PreferenceKey {
 }
 
 private struct TextInputFocusModifier: ViewModifier {
+    let onFocusChange: ((Bool) -> Void)?
     @FocusState private var isFocused: Bool
 
     func body(content: Content) -> some View {
         content
             .focused($isFocused)
             .preference(key: TextInputFocusKey.self, value: isFocused)
+            .onChange(of: isFocused) { _, focused in onFocusChange?(focused) }
     }
 }
 
