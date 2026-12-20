@@ -1,0 +1,130 @@
+import SwiftUI
+
+// MARK: - Empty state
+
+/// Shown when a list has nothing in it yet: emblem, a line of explanation, and the action that fills it.
+struct OdinEmptyState: View {
+    let title: String
+    let message: String
+    let actionTitle: String
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            OdinEmblem(size: 96, color: .odinGold.opacity(0.8))
+            Text(title)
+                .font(.odinTitle)
+                .foregroundStyle(Color.odinInk)
+            Text(message)
+                .font(.odinBody)
+                .foregroundStyle(Color.odinInkFaded)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 360)
+            Button(actionTitle, action: action)
+                .buttonStyle(.odinPrimary)
+                .frame(maxWidth: 300)
+                .padding(.top, 6)
+        }
+        .padding(OdinMetrics.screenPadding)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Form sheet
+
+/// A sheet with Cancel and a confirm action, on parchment, for creating or editing an entry.
+struct OdinFormSheet<Content: View>: View {
+    let title: String
+    let confirmTitle: String
+    var canConfirm = true
+    let onConfirm: () -> Void
+    @ViewBuilder var content: Content
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) { content }
+                    .padding(OdinMetrics.screenPadding)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+            }
+            .odinBackground()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(confirmTitle) {
+                        onConfirm()
+                        dismiss()
+                    }
+                    .disabled(!canConfirm)
+                }
+            }
+        }
+    }
+}
+
+/// Name and description form, shared by worlds and timelines.
+struct NameAndSummarySheet: View {
+    let title: String
+    let confirmTitle: String
+    let namePrompt: String
+    let summaryPrompt: String
+    let onSave: (_ name: String, _ summary: String) -> Void
+
+    @State private var name: String
+    @State private var summary: String
+
+    init(
+        title: String,
+        confirmTitle: String,
+        namePrompt: String,
+        summaryPrompt: String,
+        name: String = "",
+        summary: String = "",
+        onSave: @escaping (_ name: String, _ summary: String) -> Void
+    ) {
+        self.title = title
+        self.confirmTitle = confirmTitle
+        self.namePrompt = namePrompt
+        self.summaryPrompt = summaryPrompt
+        self.onSave = onSave
+        _name = State(initialValue: name)
+        _summary = State(initialValue: summary)
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        OdinFormSheet(title: title, confirmTitle: confirmTitle, canConfirm: !trimmedName.isEmpty) {
+            onSave(trimmedName, summary.trimmingCharacters(in: .whitespacesAndNewlines))
+        } content: {
+            OdinField(label: "Name") {
+                TextField(namePrompt, text: $name)
+                    .font(.odinHeadline)
+                    .submitLabel(.done)
+            }
+            OdinField(label: "Description") {
+                TextField(summaryPrompt, text: $summary, axis: .vertical)
+                    .lineLimit(3...8)
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Width
+
+extension View {
+    /// Keeps reading-width content from stretching across a wide screen.
+    func odinReadableWidth(_ maxWidth: CGFloat = 760) -> some View {
+        frame(maxWidth: maxWidth).frame(maxWidth: .infinity)
+    }
+}
