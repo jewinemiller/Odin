@@ -79,7 +79,7 @@ struct EventEditorForm: View {
             HStack(alignment: .top, spacing: 12) {
                 OdinField(label: "Year") { yearField }
                     .frame(width: era.isEmpty ? 110 : 160)
-                OdinField(label: "When, more exactly") {
+                OdinField(label: "When") {
                     TextField("Late autumn", text: $event.dateDetail)
                 }
             }
@@ -107,6 +107,7 @@ struct EventEditorForm: View {
                 .font(.odinLabel)
                 .foregroundStyle(Color.odinEmber)
         }
+        .odinKeyboardDoneButton()
         .confirmationDialog("Delete this event?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete Event", role: .destructive, action: onDelete)
         }

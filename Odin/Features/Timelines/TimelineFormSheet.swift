@@ -3,6 +3,8 @@ import SwiftUI
 /// Creates a timeline: its name and description, and the calendar of its first age.
 /// Later ages are added from the timeline itself.
 struct TimelineFormSheet: View {
+    /// Eras already used in the world, offered for the first age.
+    let suggestedEras: [EraStyle]
     let onCreate: (_ name: String, _ summary: String, _ firstAge: AgeDraft) -> Void
 
     @State private var name = ""
@@ -22,7 +24,7 @@ struct TimelineFormSheet: View {
                 summaryPrompt: "Whose history this timeline follows"
             )
             OdinSectionHeader(title: "First Age")
-            AgeFields(draft: $firstAge, namePrompt: firstAgeName)
+            AgeFields(draft: $firstAge, namePrompt: firstAgeName, suggestedEras: suggestedEras)
         }
         .presentationDetents([.large])
     }

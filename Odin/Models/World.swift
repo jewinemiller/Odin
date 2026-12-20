@@ -25,4 +25,9 @@ final class World {
     var sortedTimelines: [Timeline] {
         (timelines ?? []).sorted { $0.createdAt < $1.createdAt }
     }
+
+    /// Every era the world's ages use, across all its timelines, offered when making a new age.
+    var usedEras: [EraStyle] {
+        EraStyle.distinct(in: sortedTimelines.flatMap(\.sortedAges))
+    }
 }
