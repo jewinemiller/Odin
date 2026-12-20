@@ -11,7 +11,9 @@ Odin is a native iOS app for generating and editing fantasy worlds and the stori
 ## Immutable Guidelines
 
 ### Data
-- All data lives on the device. There are no servers, backends, or network-synced storage.
+- Local-first: everything is stored on the device, and the app works fully offline.
+- Every file and project the user creates is saved to the user's iCloud, so nothing is lost if the device is lost. New data types must be included in iCloud backup from the start.
+- iCloud is the only remote storage. No custom servers, third-party backends, or other cloud services.
 
 ### Testing
 - Do not write unit tests or integration tests.
