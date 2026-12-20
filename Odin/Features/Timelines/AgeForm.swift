@@ -6,7 +6,8 @@ struct AgeDraft {
     var era = ""
     var eraBeforeYear = false
     var countsDown = false
-    var startYear = 1
+    /// Nil while the year field is empty; the form can't be saved until it holds a year.
+    var startYear: Int? = 0
 
     init() {}
 
@@ -17,6 +18,8 @@ struct AgeDraft {
         countsDown = age.countsDown
         startYear = age.startYear
     }
+
+    var canSave: Bool { startYear != nil }
 
     /// A new age from the draft. An empty name falls back to `defaultName`.
     func makeAge(defaultName: String) -> TimelineAge {
@@ -30,18 +33,19 @@ struct AgeDraft {
         age.era = era.trimmed
         age.eraBeforeYear = eraBeforeYear
         age.countsDown = countsDown
-        age.startYear = startYear
+        if let startYear { age.startYear = startYear }
     }
 
-    /// Fills in one of the real-calendar eras with the way it is conventionally written.
-    mutating func choose(_ commonEra: String) {
-        era = commonEra
-        eraBeforeYear = commonEra == "AD"
-        countsDown = commonEra == "BC" || commonEra == "BCE"
+    /// Takes an era as another age writes and counts it.
+    mutating func choose(_ style: EraStyle) {
+        era = style.era
+        eraBeforeYear = style.eraBeforeYear
+        countsDown = style.countsDown
     }
 
     /// How years will read, e.g. "Dates read as 500 BC, 499 BC, …".
     var preview: String {
+        guard let startYear else { return "Enter a starting year." }
         let step = countsDown ? -1 : 1
         let years = [startYear, startYear + step].map {
             TimelineAge.format(year: "\($0)", era: era, eraBeforeYear: eraBeforeYear)
@@ -54,8 +58,8 @@ struct AgeDraft {
 struct AgeFields: View {
     @Binding var draft: AgeDraft
     let namePrompt: String
-
-    private static let commonEras = ["CE", "BCE", "AD", "BC"]
+    /// Eras the timeline's ages already use. No suggestions are shown when empty.
+    var suggestedEras: [EraStyle] = []
 
     var body: some View {
         OdinField(label: "Name of the age") {
@@ -63,8 +67,7 @@ struct AgeFields: View {
         }
         HStack(alignment: .top, spacing: 12) {
             OdinField(label: "Starting year") {
-                TextField("1", value: $draft.startYear, format: .number.grouping(.never))
-                    .keyboardType(.numbersAndPunctuation)
+                OdinYearField(year: $draft.startYear)
             }
             .frame(width: 140)
             OdinField(label: "Era") {
@@ -72,7 +75,7 @@ struct AgeFields: View {
                     .textInputAutocapitalization(.characters)
             }
         }
-        eraSuggestions
+        if !suggestedEras.isEmpty { eraSuggestions }
         if !draft.era.trimmed.isEmpty {
             Picker("Era placement", selection: $draft.eraBeforeYear) {
                 Text("After the year").tag(false)
@@ -93,13 +96,13 @@ struct AgeFields: View {
         .tint(.odinForest)
         Text(draft.preview)
             .font(.odinCaption)
-            .foregroundStyle(Color.odinInkFaded)
+            .foregroundStyle(draft.canSave ? Color.odinInkFaded : Color.odinEmber)
     }
 
     private var eraSuggestions: some View {
         FlowLayout(spacing: 8) {
-            ForEach(Self.commonEras, id: \.self) { era in
-                Button { draft.choose(era) } label: { OdinChip(text: era) }
+            ForEach(suggestedEras, id: \.self) { style in
+                Button { draft.choose(style) } label: { OdinChip(text: style.era) }
                     .buttonStyle(.plain)
             }
         }
@@ -111,6 +114,7 @@ struct AgeFormSheet: View {
     let title: String
     let confirmTitle: String
     let defaultName: String
+    let suggestedEras: [EraStyle]
     /// Offered only when the timeline has another age left to keep.
     var onDelete: (() -> Void)? = nil
     let onSave: (AgeDraft) -> Void
@@ -123,6 +127,7 @@ struct AgeFormSheet: View {
         title: String,
         confirmTitle: String,
         defaultName: String,
+        suggestedEras: [EraStyle],
         draft: AgeDraft = AgeDraft(),
         onDelete: (() -> Void)? = nil,
         onSave: @escaping (AgeDraft) -> Void
@@ -130,16 +135,17 @@ struct AgeFormSheet: View {
         self.title = title
         self.confirmTitle = confirmTitle
         self.defaultName = defaultName
+        self.suggestedEras = suggestedEras
         self.onDelete = onDelete
         self.onSave = onSave
         _draft = State(initialValue: draft)
     }
 
     var body: some View {
-        OdinFormSheet(title: title, confirmTitle: confirmTitle) {
+        OdinFormSheet(title: title, confirmTitle: confirmTitle, canConfirm: draft.canSave) {
             onSave(draft)
         } content: {
-            AgeFields(draft: $draft, namePrompt: defaultName)
+            AgeFields(draft: $draft, namePrompt: defaultName, suggestedEras: suggestedEras)
             if onDelete != nil { deleteButton }
         }
         .presentationDetents([.large])

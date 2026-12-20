@@ -40,6 +40,14 @@ final class Timeline {
     /// The name the next age gets if none is given.
     var nextAgeDefaultName: String { TimelineAge.defaultName(at: ages?.count ?? 0) }
 
+    /// The eras its ages already use, earliest first, one per label.
+    var usedEras: [EraStyle] {
+        var seen = Set<String>()
+        return sortedAges.map(\.eraStyle).filter { style in
+            !style.era.isEmpty && seen.insert(style.era.lowercased()).inserted
+        }
+    }
+
     /// Every event in the order it happened, age by age.
     var sortedEvents: [TimelineEvent] {
         sortedAges.flatMap(\.sortedEvents)
