@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 /// One chronology within a world, such as the history of a single people.
-/// Each timeline keeps its own calendar: the year it begins and an optional era label.
+/// It is divided into ages, each with its own calendar; every timeline has at least one.
 @Model
 final class Timeline {
     var id: UUID = UUID()
@@ -10,11 +10,10 @@ final class Timeline {
     var summary: String = ""
     var createdAt: Date = Date()
 
-    /// The year the timeline begins. The first event added defaults to it.
+    // Legacy: the single calendar timelines had before ages existed. `ensureAges` copies it
+    // into the first age of timelines made back then; nothing else reads it.
     var startYear: Int = 1
-    /// The era a year is reckoned in, such as "CE", "AD" or "Third Age". Empty for plain years.
     var era: String = ""
-    /// Whether the era is written before the year ("AD 1066") or after it ("1066 CE").
     var eraBeforeYear: Bool = false
 
     var world: World?
@@ -22,38 +21,68 @@ final class Timeline {
     @Relationship(deleteRule: .cascade, inverse: \TimelineEvent.timeline)
     var events: [TimelineEvent]? = []
 
-    init(name: String, summary: String = "", startYear: Int = 1, era: String = "", eraBeforeYear: Bool = false) {
+    @Relationship(deleteRule: .cascade, inverse: \TimelineAge.timeline)
+    var ages: [TimelineAge]? = []
+
+    init(name: String, summary: String = "") {
         self.name = name
         self.summary = summary
-        self.startYear = startYear
-        self.era = era
-        self.eraBeforeYear = eraBeforeYear
     }
 
-    /// Events in chronological order. Events in the same year keep the order they were added.
+    /// Ages from earliest to latest.
+    var sortedAges: [TimelineAge] {
+        (ages ?? []).sorted { ($0.order, $0.createdAt) < ($1.order, $1.createdAt) }
+    }
+
+    /// The latest age, where new events go by default.
+    var currentAge: TimelineAge? { sortedAges.last }
+
+    /// The name the next age gets if none is given.
+    var nextAgeDefaultName: String { TimelineAge.defaultName(at: ages?.count ?? 0) }
+
+    /// Every event in the order it happened, age by age.
     var sortedEvents: [TimelineEvent] {
-        (events ?? []).sorted { ($0.year, $0.createdAt) < ($1.year, $1.createdAt) }
+        sortedAges.flatMap(\.sortedEvents)
     }
 
-    /// A year written in this timeline's calendar, e.g. "1066 CE", "AD 1066" or "Year 1066".
-    func formatYear(_ year: Int) -> String {
-        Timeline.format(year: "\(year)", era: era, eraBeforeYear: eraBeforeYear)
+    /// Adds an age after the existing ones. The age must already be inserted in a context.
+    func append(_ age: TimelineAge) {
+        age.order = (sortedAges.last?.order ?? -1) + 1
+        age.timeline = self
     }
 
-    /// The years the events cover, e.g. "1066 – 1100 CE", or where the timeline begins if it has no events.
+    /// The years the events cover, e.g. "1066 – 1100 CE" or "500 BC – AD 30",
+    /// or where the timeline begins if it has no events.
     var spanDescription: String {
         let ordered = sortedEvents
-        guard let first = ordered.first?.year, let last = ordered.last?.year else {
-            return "Begins \(formatYear(startYear))"
+        guard let first = ordered.first, let last = ordered.last else {
+            guard let age = sortedAges.first else { return "No events" }
+            return "Begins \(age.formatYear(age.startYear))"
         }
-        if first == last { return formatYear(first) }
-        return Timeline.format(year: "\(first) – \(last)", era: era, eraBeforeYear: eraBeforeYear)
+        if let age = first.age, first.age == last.age {
+            return age.formatSpan(from: first.year, to: last.year)
+        }
+        return "\(first.displayYear) – \(last.displayYear)"
     }
 
-    /// Places an era label around a year (or range of years). With no era, the year reads "Year …".
-    static func format(year: String, era: String, eraBeforeYear: Bool) -> String {
-        let era = era.trimmed
-        if era.isEmpty { return "Year \(year)" }
-        return eraBeforeYear ? "\(era) \(year)" : "\(year) \(era)"
+    /// Makes sure the timeline has an age and that every event belongs to one.
+    /// Timelines made before ages existed get a first age built from their old calendar.
+    func ensureAges(in context: ModelContext) {
+        let firstAge = sortedAges.first ?? makeFirstAge(in: context)
+        for event in events ?? [] where event.age == nil {
+            event.age = firstAge
+        }
+    }
+
+    private func makeFirstAge(in context: ModelContext) -> TimelineAge {
+        let age = TimelineAge(
+            name: TimelineAge.defaultName(at: 0),
+            era: era,
+            eraBeforeYear: eraBeforeYear,
+            startYear: startYear
+        )
+        context.insert(age)
+        append(age)
+        return age
     }
 }

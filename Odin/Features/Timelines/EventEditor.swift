@@ -8,10 +8,28 @@ struct EventEditorForm: View {
 
     @State private var isConfirmingDelete = false
 
-    private var era: String { event.timeline?.era ?? "" }
-    private var eraBeforeYear: Bool { event.timeline?.eraBeforeYear ?? false }
+    private var era: String { event.age?.era ?? "" }
+    private var eraBeforeYear: Bool { event.age?.eraBeforeYear ?? false }
+    private var ages: [TimelineAge] { event.timeline?.sortedAges ?? [] }
 
-    /// The year, with the timeline's era written on the side it is read.
+    /// Moves the event between ages. Shown only when the timeline has more than one.
+    @ViewBuilder
+    private var agePicker: some View {
+        if ages.count > 1 {
+            OdinField(label: "Age") {
+                Picker("Age", selection: $event.age) {
+                    ForEach(ages) { age in
+                        Text(age.displayName).tag(Optional(age))
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    /// The year, with the age's era written on the side it is read.
     private var yearField: some View {
         HStack(spacing: 6) {
             if eraBeforeYear { eraLabel }
@@ -37,6 +55,7 @@ struct EventEditorForm: View {
                 TextField("What happened", text: $event.title)
                     .font(.odinHeadline)
             }
+            agePicker
             HStack(alignment: .top, spacing: 12) {
                 OdinField(label: "Year") { yearField }
                     .frame(width: era.isEmpty ? 110 : 160)

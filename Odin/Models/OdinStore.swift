@@ -5,7 +5,7 @@ import SwiftData
 /// `cloudKitDatabase: .automatic` syncs to the user's private iCloud database whenever the
 /// app is signed with an iCloud container entitlement, and stays local-only when it isn't.
 enum OdinStore {
-    static let schema = Schema([World.self, Timeline.self, TimelineEvent.self])
+    static let schema = Schema([World.self, Timeline.self, TimelineAge.self, TimelineEvent.self])
 
     static func makeContainer() -> ModelContainer {
         let configuration = ModelConfiguration(schema: schema, cloudKitDatabase: .automatic)
@@ -14,5 +14,14 @@ enum OdinStore {
         } catch {
             fatalError("Could not open the Odin store: \(error)")
         }
+    }
+
+    /// Brings data saved by earlier versions up to the current model. Safe to run on every launch.
+    @MainActor
+    static func migrate(_ container: ModelContainer) {
+        let context = container.mainContext
+        let timelines = (try? context.fetch(FetchDescriptor<Timeline>())) ?? []
+        timelines.forEach { $0.ensureAges(in: context) }
+        try? context.save()
     }
 }

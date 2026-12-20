@@ -92,11 +92,13 @@ struct WorldDetailView: View {
     }
 
     private var newTimelineSheet: some View {
-        TimelineFormSheet(title: "New Timeline", confirmTitle: "Create") { draft in
-            let timeline = Timeline(name: draft.name)
-            draft.apply(to: timeline)
+        TimelineFormSheet { name, summary, firstAge in
+            let timeline = Timeline(name: name, summary: summary)
             context.insert(timeline)
             timeline.world = world
+            let age = firstAge.makeAge(defaultName: TimelineAge.defaultName(at: 0))
+            context.insert(age)
+            timeline.append(age)
         }
     }
 

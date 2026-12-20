@@ -15,6 +15,8 @@ final class TimelineEvent {
     var createdAt: Date = Date()
 
     var timeline: Timeline?
+    /// The age the event happened in, which gives its year an era.
+    var age: TimelineAge?
 
     init(title: String = "", year: Int) {
         self.title = title
@@ -25,9 +27,9 @@ final class TimelineEvent {
         title.isEmpty ? "Untitled event" : title
     }
 
-    /// The year in its timeline's calendar, e.g. "1066 CE".
+    /// The year in its age's calendar, e.g. "1066 CE".
     var displayYear: String {
-        timeline?.formatYear(year) ?? "Year \(year)"
+        age?.formatYear(year) ?? "Year \(year)"
     }
 
     /// e.g. "1066 CE · late autumn".

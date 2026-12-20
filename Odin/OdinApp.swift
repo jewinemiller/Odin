@@ -7,6 +7,7 @@ struct OdinApp: App {
 
     init() {
         OdinAppearance.apply()
+        OdinStore.migrate(container)
     }
 
     var body: some Scene {
