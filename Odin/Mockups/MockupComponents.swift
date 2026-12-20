@@ -153,40 +153,6 @@ struct WikiTitleBlock: View {
     }
 }
 
-// MARK: - Timeline rail
-
-/// The vertical line and node to the left of a chronicle entry.
-struct TimelineRail: View {
-    var isTurningPoint = false
-    var isHighlighted = false
-    var nodeOffset: CGFloat = 18
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Rectangle()
-                .fill(Color.odinGold.opacity(0.5))
-                .frame(width: 1)
-            node.padding(.top, nodeOffset)
-        }
-        .frame(width: 22)
-    }
-
-    @ViewBuilder
-    private var node: some View {
-        if isTurningPoint {
-            Diamond()
-                .fill(Color.odinGold)
-                .overlay(Diamond().stroke(Color.odinInk.opacity(0.6), lineWidth: 0.75))
-                .frame(width: 15, height: 15)
-        } else {
-            Circle()
-                .fill(isHighlighted ? Color.odinForest : Color.odinVellum)
-                .overlay(Circle().strokeBorder(Color.odinGold, lineWidth: 1.25))
-                .frame(width: 11, height: 11)
-        }
-    }
-}
-
 // MARK: - Toolbar
 
 extension View {
