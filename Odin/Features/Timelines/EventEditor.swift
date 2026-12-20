@@ -22,7 +22,7 @@ struct EventEditorForm: View {
         Binding(
             get: { event.year },
             set: { newYear in
-                if let newYear { event.year = newYear }
+                if let newYear { event.moveToYear(newYear) }
                 isYearEmpty = newYear == nil
                 hasValidYear = !isYearEmpty
             }
@@ -112,12 +112,24 @@ struct EventEditorForm: View {
         .tint(.odinForest)
     }
 
+    /// Moving to another age places the event last among that age's events of the same year.
+    private var ageSelection: Binding<TimelineAge?> {
+        Binding(
+            get: { event.age },
+            set: { newAge in
+                guard newAge != event.age else { return }
+                event.age = newAge
+                event.orderInYear = newAge?.nextOrder(inYear: event.year, excluding: event) ?? 0
+            }
+        )
+    }
+
     /// Moves the event between ages. Shown only when the timeline has more than one.
     @ViewBuilder
     private var agePicker: some View {
         if ages.count > 1 {
             OdinField(label: "Age") {
-                Picker("Age", selection: $event.age) {
+                Picker("Age", selection: ageSelection) {
                     ForEach(ages) { age in
                         Text(age.displayName).tag(Optional(age))
                     }

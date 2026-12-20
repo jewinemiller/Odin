@@ -159,7 +159,7 @@ private struct LinkTimingSheet: View {
         case .after(let count):
             _kind = State(initialValue: .after)
             _years = State(initialValue: count)
-        case .unset, .earlierAge, .laterAge:
+        case .unset, .earlierAge, .laterAge, .earlierInYear, .laterInYear:
             _kind = State(initialValue: .unset)
             _years = State(initialValue: 1)
         }
