@@ -114,6 +114,7 @@ struct OdinField<Content: View>: View {
                     RoundedRectangle(cornerRadius: OdinMetrics.cornerRadius - 2)
                         .strokeBorder(Color.odinGold.opacity(0.4), lineWidth: 0.75)
                 )
+                .odinDoneSeal()
         }
     }
 }

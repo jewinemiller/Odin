@@ -1,22 +1,21 @@
+import SwiftData
 import SwiftUI
 
-// The keyboard's Done bar: a full-width vellum strip with a gold rule, resting on top of the
-// keyboard while one of the screen's text fields is being edited.
+// The Done seal: a forest-green checkmark seal pinned to the top-right corner of the field
+// being edited. It scrolls with the field, and tapping it puts the keyboard away and saves.
 //
-// Every text field marks itself with `.odinTextInput()`, and every editing screen adds
-// `.odinKeyboardBar()` once, at its root. Fields report focus up to their screen through a
-// preference, so a screen behind a sheet never shows a bar for the sheet's keyboard.
+// Every text field marks itself with `.odinTextInput()`, which reports its focus up through a
+// preference. `OdinField` reads that preference and shows the seal on its box while editing.
 
 extension View {
-    /// Marks a text field so its screen's keyboard bar appears while the field is being edited.
+    /// Marks a text field so the field box around it shows the Done seal while it is being edited.
     func odinTextInput() -> some View {
         modifier(TextInputFocusModifier())
     }
 
-    /// Shows the Done bar above the keyboard while any marked field on this screen is being edited.
-    /// Apply once, at the root of the screen (outside its scroll view).
-    func odinKeyboardBar() -> some View {
-        modifier(KeyboardBarModifier())
+    /// Pins the Done seal to this view's top-right corner while a marked text field inside it is focused.
+    func odinDoneSeal() -> some View {
+        modifier(DoneSealModifier())
     }
 }
 
@@ -45,48 +44,52 @@ private struct TextInputFocusModifier: ViewModifier {
     }
 }
 
-private struct KeyboardBarModifier: ViewModifier {
+private struct DoneSealModifier: ViewModifier {
     @State private var isEditing = false
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .overlay(alignment: .topTrailing) {
                 if isEditing {
-                    KeyboardDoneBar()
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    DoneSeal()
+                        // Centres the seal on the box's top edge, a little in from the right.
+                        .offset(x: DoneSeal.hitPadding - 16 + DoneSeal.diameter / 2, y: -(DoneSeal.hitPadding + DoneSeal.diameter / 2))
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
             .onPreferenceChange(TextInputFocusKey.self) { editing in
-                withAnimation(.easeOut(duration: 0.2)) { isEditing = editing }
+                withAnimation(.spring(duration: 0.25)) { isEditing = editing }
             }
     }
 }
 
-private struct KeyboardDoneBar: View {
+/// A round forest seal with a gold-leaf ring and a vellum checkmark.
+private struct DoneSeal: View {
+    static let diameter: CGFloat = 26
+    /// Extra invisible tap area around the seal.
+    static let hitPadding: CGFloat = 8
+
+    @Environment(\.modelContext) private var context
+
     var body: some View {
-        HStack {
-            Spacer()
-            Button(action: dismissKeyboard) {
-                Text("Done")
-                    .odinEngraved(.odinLabel, tracking: 2)
-                    .foregroundStyle(Color.odinForest)
-                    .padding(.horizontal, OdinMetrics.screenPadding)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
+        Button(action: finish) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Color.odinVellum)
+                .frame(width: Self.diameter, height: Self.diameter)
+                .background(Color.odinForest, in: .circle)
+                .overlay(Circle().strokeBorder(Color.odinGoldLeaf, lineWidth: 1.5))
+                .shadow(color: Color.odinInk.opacity(0.25), radius: 2, y: 1)
+                .padding(Self.hitPadding)
+                .contentShape(.rect)
         }
-        .frame(height: 44)
-        .frame(maxWidth: .infinity)
-        .background(Color.odinVellum)
-        .overlay(alignment: .top) { goldRule }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Done")
     }
 
-    /// The card border's double gold rule, laid flat along the top edge.
-    private var goldRule: some View {
-        VStack(spacing: 2) {
-            Rectangle().fill(Color.odinGold.opacity(0.7)).frame(height: 1)
-            Rectangle().fill(Color.odinGold.opacity(0.35)).frame(height: 0.5)
-        }
+    /// Puts the keyboard away and writes any pending changes to the store.
+    private func finish() {
+        dismissKeyboard()
+        try? context.save()
     }
 }
