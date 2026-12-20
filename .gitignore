@@ -2,3 +2,10 @@
 .venv
 */**/.venv
 */.venv
+
+# Xcode
+build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
