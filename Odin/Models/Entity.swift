@@ -121,13 +121,6 @@ final class Entity {
     var descriptor: String {
         leadDetail.isEmpty ? kind.title : leadDetail
     }
-
-    // MARK: Ties
-
-    /// Every tie this entity is part of, at either end, oldest first.
-    var ties: [Tie] {
-        ((outgoingTies ?? []) + (incomingTies ?? [])).sorted { $0.createdAt < $1.createdAt }
-    }
 }
 
 extension World {

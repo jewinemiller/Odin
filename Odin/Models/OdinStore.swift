@@ -28,6 +28,7 @@ enum OdinStore {
         entities.forEach { $0.foldRetiredDetails() }
         let ties = (try? context.fetch(FetchDescriptor<Tie>())) ?? []
         ties.forEach { $0.convertRetiredKind() }
+        ties.forEach { $0.splitIntoOneWay(in: context) }
         try? context.save()
     }
 }
