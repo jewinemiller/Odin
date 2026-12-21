@@ -54,9 +54,7 @@ struct LoreSection: View {
         if link.crossesTimelines {
             Button("Set Timing", systemImage: "clock") { timingLink = link }
         }
-        if !link.isFromMention {
-            Button("Unlink", systemImage: "link.badge.minus", role: .destructive) { unlink(link) }
-        }
+        Button("Unlink", systemImage: "link.badge.minus", role: .destructive) { unlink(link) }
     }
 
     private func link(to other: TimelineEvent) {
@@ -105,11 +103,9 @@ private struct LinkedEventRow: View {
         }
     }
 
-    /// e.g. "The Elder Chronicle · 1066 CE · from the account".
+    /// e.g. "The Elder Chronicle · 1066 CE".
     private var placeLine: String {
-        var parts = [other.timeline?.name ?? "", other.displayDate].filter { !$0.isEmpty }
-        if link.isFromMention { parts.append("from the account") }
-        return parts.joined(separator: " · ")
+        [other.timeline?.name ?? "", other.displayDate].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The timing, which can be changed when the events are on different timelines.
@@ -140,7 +136,8 @@ private struct LinkTimingSheet: View {
     let onUnlink: () -> Void
 
     @State private var kind: EventLink.TimingKind
-    @State private var years: Int?
+    @State private var amount: Int?
+    @State private var unit: TimeUnit
     @State private var isConfirmingUnlink = false
     @Environment(\.dismiss) private var dismiss
 
@@ -148,45 +145,44 @@ private struct LinkTimingSheet: View {
         self.link = link
         self.event = event
         self.onUnlink = onUnlink
-        let timing = link.storedTiming(seenFrom: event)
-        switch timing {
-        case .sameTime, .sameYear:
-            _kind = State(initialValue: .sameTime)
-            _years = State(initialValue: 1)
-        case .before(let count):
-            _kind = State(initialValue: .before)
-            _years = State(initialValue: count)
-        case .after(let count):
-            _kind = State(initialValue: .after)
-            _years = State(initialValue: count)
-        case .unset, .earlierAge, .laterAge, .earlierInYear, .laterInYear:
-            _kind = State(initialValue: .unset)
-            _years = State(initialValue: 1)
+        let (kind, span): (EventLink.TimingKind, TimeSpan?) = switch link.storedTiming(seenFrom: event) {
+        case .sameTime, .sameYear: (.sameTime, nil)
+        case .before(let span): (.before, span)
+        case .after(let span): (.after, span)
+        case .unset, .earlierAge, .laterAge, .earlierInYear, .laterInYear: (.unset, nil)
         }
+        _kind = State(initialValue: kind)
+        _amount = State(initialValue: span?.amount ?? 1)
+        _unit = State(initialValue: span?.unit ?? .years)
     }
 
     private var otherTitle: String { link.counterpart(of: event)?.displayTitle ?? "The linked event" }
 
-    private var needsYears: Bool { kind == .before || kind == .after }
+    private var needsSpan: Bool { kind == .before || kind == .after }
 
-    private var yearCount: Int? { years.map(abs).flatMap { $0 > 0 ? $0 : nil } }
+    /// The time apart, once a positive amount is entered.
+    private var span: TimeSpan? {
+        guard let amount, amount != 0 else { return nil }
+        return TimeSpan(amount: abs(amount), unit: unit)
+    }
 
     private var timing: EventTiming {
-        switch kind {
+        let span = span ?? TimeSpan(amount: 1, unit: unit)
+        return switch kind {
         case .unset: .unset
         case .sameTime: .sameTime
-        case .before: .before(years: yearCount ?? 1)
-        case .after: .after(years: yearCount ?? 1)
+        case .before: .before(span)
+        case .after: .after(span)
         }
     }
 
-    private var canSave: Bool { !needsYears || yearCount != nil }
+    private var canSave: Bool { !needsSpan || span != nil }
 
     var body: some View {
         OdinFormSheet(title: "Timing", confirmTitle: "Save", canConfirm: canSave) {
             link.setTiming(timing, seenFrom: event)
         } content: {
-            Text("These events are on different timelines, so their years can't be compared. Say how they line up.")
+            Text("These events are on different timelines, so their dates can't be compared. Say how they line up.")
                 .font(.odinCaption)
                 .foregroundStyle(Color.odinInkFaded)
             Picker("Timing", selection: $kind) {
@@ -196,17 +192,12 @@ private struct LinkTimingSheet: View {
                 Text("After").tag(EventLink.TimingKind.after)
             }
             .pickerStyle(.segmented)
-            if needsYears {
-                OdinField(label: "Years apart") {
-                    OdinYearField(year: $years, prompt: "1")
-                }
-                .frame(maxWidth: 160)
-            }
+            if needsSpan { spanFields }
             Text(sentence)
                 .font(.odinBody)
                 .foregroundStyle(canSave ? Color.odinInk : Color.odinEmber)
                 .fixedSize(horizontal: false, vertical: true)
-            if !link.isFromMention { unlinkButton }
+            unlinkButton
         }
         .presentationDetents([.medium, .large])
     }
@@ -217,9 +208,29 @@ private struct LinkTimingSheet: View {
         case .unset: return "No timing is recorded between \(otherTitle) and \(event.displayTitle)."
         case .sameTime: return "\(otherTitle) happened at the same time as \(event.displayTitle)."
         case .before, .after:
-            guard let yearCount else { return "Enter how many years apart they happened." }
+            guard let span else { return "Enter how far apart they happened." }
             let direction = kind == .before ? "before" : "after"
-            return "\(otherTitle) happened \(EventTiming.years(yearCount)) \(direction) \(event.displayTitle)."
+            return "\(otherTitle) happened \(span.description) \(direction) \(event.displayTitle)."
+        }
+    }
+
+    /// How far apart: an amount and a unit, from hours to years.
+    private var spanFields: some View {
+        HStack(alignment: .top, spacing: 12) {
+            OdinField(label: "How long") {
+                OdinYearField(year: $amount, prompt: "1")
+            }
+            .frame(width: 120)
+            OdinField(label: "Unit") {
+                Picker("Unit", selection: $unit) {
+                    ForEach(TimeUnit.allCases) { unit in
+                        Text(unit.title).tag(unit)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 

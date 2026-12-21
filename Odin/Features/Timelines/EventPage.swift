@@ -48,6 +48,8 @@ struct EventPage: View {
 
     @State private var linkedEvent: TimelineEvent?
     @State private var accountSelection: TextSelection?
+    /// The names the account mentioned when editing began; nil when not editing.
+    @State private var mentionsBeforeEditing: Set<String>?
 
     private var world: World? { event.timeline?.world }
 
@@ -59,8 +61,9 @@ struct EventPage: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { suggestions }
         .navigationDestination(item: $linkedEvent) { EventScreen(event: $0) }
+        .onAppear { if isEditing { beginEditing() } }
         .onChange(of: isEditing) { _, editing in
-            if !editing { finishEditing() }
+            editing ? beginEditing() : finishEditing()
         }
         // Also covers leaving mid-edit: going Back, or picking another event in the side panel.
         .onDisappear(perform: finishEditing)
@@ -106,10 +109,17 @@ struct EventPage: View {
         accountSelection = TextSelection(insertionPoint: result.cursor)
     }
 
+    private func beginEditing() {
+        mentionsBeforeEditing = Set(EventReferences.mentionedNames(in: event.summary))
+    }
+
+    /// Settles the event's reference name and links once an edit ends. Runs once per edit.
     private func finishEditing() {
         accountSelection = nil
+        guard let earlierNames = mentionsBeforeEditing else { return }
+        mentionsBeforeEditing = nil
         EventReferences.commitName(of: event)
-        event.syncMentionLinks()
+        event.syncMentionLinks(newSince: earlierNames)
     }
 }
 
