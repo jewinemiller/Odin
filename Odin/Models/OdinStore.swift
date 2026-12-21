@@ -26,6 +26,7 @@ enum OdinStore {
         worlds.forEach { $0.assignMissingReferenceNames() }
         let entities = (try? context.fetch(FetchDescriptor<Entity>())) ?? []
         entities.forEach { $0.foldRetiredDetails() }
+        entities.forEach { $0.linkLocationFields(in: context) }
         let ties = (try? context.fetch(FetchDescriptor<Tie>())) ?? []
         ties.forEach { $0.convertRetiredKind() }
         ties.forEach { $0.splitIntoOneWay(in: context) }

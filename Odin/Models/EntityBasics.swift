@@ -6,6 +6,9 @@ struct BasicField: Identifiable, Hashable {
     let key: String
     let label: String
     let prompt: String
+    /// Names a location: picked from the world's locations or typed, and kept as a link to that
+    /// location (see `Entity.setLocation`) rather than as text.
+    var isLocation = false
 
     var id: String { key }
 }
@@ -20,16 +23,16 @@ enum EntityBasics {
         case .character: [
             BasicField(key: "folk", label: "Folk", prompt: "Human, elf, dwarf…"),
             BasicField(key: "age", label: "Age", prompt: "Forty winters, ageless…"),
-            BasicField(key: "homeland", label: "Home", prompt: "The Vale of Eld"),
+            BasicField(key: "homeland", label: "Home", prompt: "The Vale of Eld", isLocation: true),
         ]
         case .group: [
             BasicField(key: "type", label: "Kind", prompt: "Guild, fellowship, adventuring party…"),
-            BasicField(key: "base", label: "Based in", prompt: "The Gilded Hart, Haldor's Reach"),
+            BasicField(key: "base", label: "Based in", prompt: "The Gilded Hart", isLocation: true),
             BasicField(key: "founded", label: "Founded", prompt: "1066 CE"),
         ]
         case .faction: [
             BasicField(key: "type", label: "Kind", prompt: "Kingdom, empire, coalition, street gang…"),
-            BasicField(key: "seat", label: "Seat", prompt: "Ironhold"),
+            BasicField(key: "seat", label: "Seat", prompt: "Ironhold", isLocation: true),
             BasicField(key: "founded", label: "Founded", prompt: "412 CE"),
         ]
         case .location: []
