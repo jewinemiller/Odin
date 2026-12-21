@@ -24,7 +24,6 @@ enum OdinStore {
         timelines.forEach { $0.ensureAges(in: context) }
         let worlds = (try? context.fetch(FetchDescriptor<World>())) ?? []
         worlds.forEach { $0.assignMissingReferenceNames() }
-        worlds.flatMap(\.allEvents).forEach { $0.syncMentionLinks() }
         try? context.save()
     }
 }
