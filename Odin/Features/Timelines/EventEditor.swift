@@ -6,7 +6,7 @@ struct EventEditorForm: View {
     @Bindable var event: TimelineEvent
     /// False while the year field is empty. The event keeps its last year until a new one is typed.
     @Binding var hasValidYear: Bool
-    /// The cursor in the Account field, watched by the page for `!` and `#` mentions. Nil when the field isn't being edited.
+    /// The cursor in the Account field, watched by the page for mentions. Nil when the field isn't being edited.
     @Binding var accountSelection: TextSelection?
     let onDelete: () -> Void
 
@@ -86,7 +86,7 @@ struct EventEditorForm: View {
     private var accountField: some View {
         OdinField(label: "Account") {
             TextField(
-                "What happened, and why it mattered. Type ! to link another event, # to link a location.",
+                "What happened, and why it mattered. Type ! to link an event, # a location, @ a character.",
                 text: $event.summary,
                 selection: $accountSelection,
                 axis: .vertical

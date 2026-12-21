@@ -61,6 +61,11 @@ enum EntityKind: String, CaseIterable, Identifiable {
 
     var canNest: Bool { !nestingKinds.isEmpty }
 
+    /// How free text mentions this kind (`#` locations, `@` characters); nil when it can't be.
+    var mentionKind: MentionKind? {
+        MentionKind.allCases.first { $0.entityKind == self }
+    }
+
     /// Factions and locations are listed as an outline of what is within what.
     var listsAsOutline: Bool { self == .faction || self == .location }
 
@@ -89,10 +94,11 @@ final class Entity {
     var name: String = ""
     /// Legacy: no longer shown. `foldRetiredDetails` moves it into the description.
     var epithet: String = ""
-    /// The description: everything about this entity, in free text, with `!event` and
-    /// `#location` mentions (see `References`). Its start shows on cards.
+    /// The description: everything about this entity, in free text, with `!event`, `#location`
+    /// and `@character` mentions (see `References`). Its start shows on cards.
     var summary: String = ""
-    /// Locations only: the name `#` mentions use (see `LocationReferences`); empty while unnamed.
+    /// Locations and characters only: the name `#` and `@` mentions use (see `EntityReferences`);
+    /// empty while unnamed.
     var referenceName: String = ""
     /// Basic field values by key, as JSON. Kept as text so new fields need no change to the store.
     var detailsJSON: String = "{}"

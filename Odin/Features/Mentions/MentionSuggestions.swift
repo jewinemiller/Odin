@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// The events (`!`) or locations (`#`) a mention being typed could mean, in a strip resting on the
-/// keyboard; tapping one completes the mention. Put it in a `.safeAreaInset(edge: .bottom)` of
+/// The events (`!`), locations (`#`) or characters (`@`) a mention being typed could mean, in a
+/// strip resting on the keyboard; tapping one completes the mention. Put it in a `.safeAreaInset(edge: .bottom)` of
 /// the page's scroll view, watching one text field's text and cursor.
 struct MentionSuggestions: View {
     @Binding var text: String
@@ -33,18 +33,28 @@ struct MentionSuggestions: View {
                 let detail = [event.timeline?.name, event.displayYear].compactMap { $0 }.joined(separator: " · ")
                 return Suggestion(id: event.persistentModelID, name: event.referenceName, title: event.displayTitle, detail: detail)
             }
-        case .location:
-            var excludedLocation: Entity?
-            if case .location(let location) = excluding { excludedLocation = location }
-            return LocationReferences.matches(for: token.query, in: world, excluding: excludedLocation).map { location in
-                let detail = location.containers.first.map { "Within \($0.displayName)" } ?? EntityKind.location.title
-                return Suggestion(id: location.persistentModelID, name: location.referenceName, title: location.displayName, detail: detail)
+        case .location, .character:
+            guard let kind = token.kind.entityKind else { return [] }
+            var excludedEntity: Entity?
+            if case .entity(let entity) = excluding { excludedEntity = entity }
+            return EntityReferences.matches(for: token.query, kind: kind, in: world, excluding: excludedEntity).map { entity in
+                Suggestion(id: entity.persistentModelID, name: entity.referenceName, title: entity.displayName, detail: detail(of: entity))
             }
         }
     }
 
+    /// For a location what it lies within; for a character their folk or kind.
+    private func detail(of entity: Entity) -> String {
+        guard entity.kind == .location else { return entity.descriptor }
+        return entity.containers.first.map { "Within \($0.displayName)" } ?? entity.kind.title
+    }
+
     private func emptyMessage(for token: References.Token) -> String {
-        let noun = token.kind == .event ? "event" : "location"
+        let noun = token.kind.entityKind?.title.lowercased() ?? "event"
+        if token.kind == .character {
+            guard !token.query.isEmpty else { return "No characters yet. Type a name to create one." }
+            return "\(token.kind.sigil)\(token.query) will become a new character when you finish."
+        }
         guard !token.query.isEmpty else { return "No named \(noun)s in this world yet." }
         return "No \(noun) matches \(token.kind.sigil)\(token.query)"
     }

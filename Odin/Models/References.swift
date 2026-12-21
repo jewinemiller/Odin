@@ -6,11 +6,24 @@ enum MentionKind: CaseIterable, Hashable {
     case event
     /// `#name`: a location.
     case location
+    /// `@name`: a character. Naming someone new creates them (see
+    /// `EntityReferences.createMentionedCharacters`).
+    case character
 
     var sigil: Character {
         switch self {
         case .event: "!"
         case .location: "#"
+        case .character: "@"
+        }
+    }
+
+    /// The kind of entity this sign mentions; nil for events.
+    var entityKind: EntityKind? {
+        switch self {
+        case .event: nil
+        case .location: .location
+        case .character: .character
         }
     }
 
@@ -18,26 +31,20 @@ enum MentionKind: CaseIterable, Hashable {
         guard let kind = Self.allCases.first(where: { $0.sigil == sigil }) else { return nil }
         self = kind
     }
-
-    fileprivate var urlScheme: String {
-        switch self {
-        case .event: "odin-event"
-        case .location: "odin-location"
-        }
-    }
 }
 
 /// Where a mention leads.
 enum MentionTarget: Hashable {
     case event(TimelineEvent)
-    case location(Entity)
+    /// A location or character.
+    case entity(Entity)
 }
 
-/// Mentions in free text (event accounts and descriptions): `!reference-name` for an event and
-/// `#reference-name` for a location in the same world. A reference name is the title in
-/// lowercase, words joined by dashes, punctuation dropped, with `-2`, `-3`, … added to later ones
-/// that share it. Names are stored on the event or location, so deleting one never renumbers
-/// another. Naming and lookup for each kind live in `EventReferences` and `LocationReferences`.
+/// Mentions in free text (event accounts and descriptions): `!reference-name` for an event,
+/// `#reference-name` for a location and `@reference-name` for a character in the same world. A
+/// reference name is the title in lowercase, words joined by dashes, punctuation dropped, with
+/// `-2`, `-3`, … added to later ones that share it. Names are stored on the event, location or
+/// character, so deleting one never renumbers another. Naming and lookup for each kind live in `EventReferences` and `EntityReferences`.
 enum References {
     /// A run of text: plain, or a mention.
     enum Segment {
@@ -96,22 +103,38 @@ enum References {
     // MARK: Reading
 
     /// Splits text into plain runs and mentions. A sign straight after a letter or number
-    /// ("Hail!", "C#") is punctuation, not a mention.
+    /// ("Hail!", "C#", "ink@vale") is punctuation, not a mention.
     static func segments(in text: String) -> [Segment] {
         var segments: [Segment] = []
         var cursor = text.startIndex
-        for match in text.matches(of: /([!#])([\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*)/) {
-            guard startsMention(at: match.range.lowerBound, in: text),
-                  let kind = MentionKind(sigil: match.output.1.first ?? " ")
-            else { continue }
-            if cursor < match.range.lowerBound {
-                segments.append(.text(String(text[cursor..<match.range.lowerBound])))
+        for mention in mentions(in: text) {
+            if cursor < mention.range.lowerBound {
+                segments.append(.text(String(text[cursor..<mention.range.lowerBound])))
             }
-            segments.append(.mention(kind, String(match.output.2).lowercased()))
-            cursor = match.range.upperBound
+            segments.append(.mention(mention.kind, mention.typed.lowercased()))
+            cursor = mention.range.upperBound
         }
         if cursor < text.endIndex { segments.append(.text(String(text[cursor...]))) }
         return segments
+    }
+
+    /// The mentions of one kind in the text as typed (capitals kept), each once, in order.
+    static func typedMentions(_ kind: MentionKind, in text: String) -> [String] {
+        var seen = Set<String>()
+        return mentions(in: text).compactMap { mention in
+            guard mention.kind == kind, seen.insert(mention.typed.lowercased()).inserted else { return nil }
+            return mention.typed
+        }
+    }
+
+    /// Every mention in the text: its kind, the name as typed, and where it sits.
+    private static func mentions(in text: String) -> [(kind: MentionKind, typed: String, range: Range<String.Index>)] {
+        text.matches(of: /([!#@])([\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*)/).compactMap { match in
+            guard startsMention(at: match.range.lowerBound, in: text),
+                  let kind = MentionKind(sigil: match.output.1.first ?? " ")
+            else { return nil }
+            return (kind, String(match.output.2), match.range)
+        }
     }
 
     /// The names of one kind the text mentions, each once, in order.
@@ -126,10 +149,10 @@ enum References {
     /// What a mention points to, if it's still in the world.
     static func target(of kind: MentionKind, named name: String, in world: World?) -> MentionTarget? {
         guard let world else { return nil }
-        switch kind {
-        case .event: return EventReferences.event(named: name, in: world).map(MentionTarget.event)
-        case .location: return LocationReferences.location(named: name, in: world).map(MentionTarget.location)
+        guard let entityKind = kind.entityKind else {
+            return EventReferences.event(named: name, in: world).map(MentionTarget.event)
         }
+        return EntityReferences.entity(named: name, kind: entityKind, in: world).map(MentionTarget.entity)
     }
 
     /// The text with each mention replaced by its event's or location's name, for previews.
@@ -144,22 +167,26 @@ enum References {
         .joined()
     }
 
+    private static let eventScheme = "odin-event"
+    private static let entityScheme = "odin-entity"
+
     /// The link a mention opens in view mode.
     static func url(for target: MentionTarget) -> URL? {
         switch target {
-        case .event(let event): URL(string: "\(MentionKind.event.urlScheme):\(event.id.uuidString)")
-        case .location(let location): URL(string: "\(MentionKind.location.urlScheme):\(location.id.uuidString)")
+        case .event(let event): URL(string: "\(eventScheme):\(event.id.uuidString)")
+        case .entity(let entity): URL(string: "\(entityScheme):\(entity.id.uuidString)")
         }
     }
 
     /// What a mention link points to, if it's still in the world.
     static func target(linkedBy url: URL, in world: World?) -> MentionTarget? {
-        guard let world, let kind = MentionKind.allCases.first(where: { $0.urlScheme == url.scheme }),
-              let id = UUID(uuidString: String(url.absoluteString.dropFirst(kind.urlScheme.count + 1)))
+        guard let world, let scheme = url.scheme,
+              let id = UUID(uuidString: String(url.absoluteString.dropFirst(scheme.count + 1)))
         else { return nil }
-        switch kind {
-        case .event: return world.allEvents.first { $0.id == id }.map(MentionTarget.event)
-        case .location: return world.entities(of: .location).first { $0.id == id }.map(MentionTarget.location)
+        switch scheme {
+        case eventScheme: return world.allEvents.first { $0.id == id }.map(MentionTarget.event)
+        case entityScheme: return (world.entities ?? []).first { $0.id == id }.map(MentionTarget.entity)
+        default: return nil
         }
     }
 
@@ -222,7 +249,7 @@ extension MentionTarget {
     var title: String {
         switch self {
         case .event(let event): event.displayTitle
-        case .location(let location): location.displayName
+        case .entity(let entity): entity.displayName
         }
     }
 }
@@ -237,5 +264,19 @@ extension World {
         for entity in entities ?? [] where entity.summary.contains(mention) {
             entity.summary = References.rewrite(entity.summary, kind, from: old, to: new)
         }
+    }
+}
+
+/// The names a text mentions, by kind, taken when editing begins, so that ending the edit can tell
+/// which mentions are new.
+struct MentionSnapshot {
+    private let names: [MentionKind: Set<String>]
+
+    init(of text: String) {
+        names = Dictionary(uniqueKeysWithValues: MentionKind.allCases.map { ($0, Set(References.mentionedNames($0, in: text))) })
+    }
+
+    func names(_ kind: MentionKind) -> Set<String> {
+        names[kind] ?? []
     }
 }
