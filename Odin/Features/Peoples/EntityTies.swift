@@ -1,8 +1,9 @@
 import SwiftData
 import SwiftUI
 
-/// An entity's links, managed while reading: for groups and factions, what they are part of and
-/// what they include; then the relationships written on this page.
+/// An entity's links, managed while reading: for kinds that nest (groups, factions, locations),
+/// what they are part of and what they include; then, for kinds that have them, the relationships
+/// written on this page.
 struct EntityTiesPanel: View {
     let entity: Entity
 
@@ -13,8 +14,8 @@ struct EntityTiesPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) {
-            if Entity.nestable.contains(entity.kind) { nesting }
-            relationships
+            if entity.kind.canNest { nesting }
+            if entity.kind.hasRelationships { relationships }
         }
         .sheet(isPresented: $isAddingRelationship) { AddRelationshipSheet(entity: entity) }
         .sheet(isPresented: $isPlacing) { PlaceWithinSheet(entity: entity) }
@@ -63,7 +64,7 @@ struct EntityTiesPanel: View {
                 let containers = entity.containers
                 let parts = entity.parts
                 if containers.isEmpty && parts.isEmpty {
-                    emptyNote("Not part of any group or faction yet.")
+                    emptyNote(entity.kind == .location ? "Not within any other location yet." : "Not part of any group or faction yet.")
                 }
                 ForEach(containers) { container in
                     link(to: container, subtitle: Text(container.descriptor)) {
@@ -156,6 +157,7 @@ enum EntityChoice: Hashable {
             let entity = Entity(kind: kind, name: name)
             context.insert(entity)
             entity.world = world
+            LocationReferences.commitName(of: entity)
             return entity
         }
     }
@@ -336,7 +338,7 @@ private struct RelationshipForm: View {
 
 // MARK: - Nesting
 
-/// Places a group or faction within another (or within a new one).
+/// Places a group or faction within another, or a location within another (or within a new one).
 private struct PlaceWithinSheet: View {
     let entity: Entity
 
@@ -347,7 +349,7 @@ private struct PlaceWithinSheet: View {
         NavigationStack {
             EntityPicker(
                 world: entity.world,
-                kinds: [.group, .faction],
+                kinds: entity.kind.nestingKinds,
                 isAllowed: { entity.canNest(within: $0) },
                 emptyMessage: "Nothing to place \(entity.displayName) within yet. Type a name to create it.",
                 onPick: place

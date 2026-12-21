@@ -46,8 +46,23 @@ enum EntityKind: String, CaseIterable, Identifiable {
 
     var untitledName: String { "Unnamed \(title.lowercased())" }
 
-    /// Locations are only a name and a description for now: no relationships or nesting.
+    /// Locations have no relationships for now; they only nest.
     var hasRelationships: Bool { self != .location }
+
+    /// The kinds this kind can be part of (see `Entity.nest`): groups and factions within each
+    /// other, locations within locations (a hideout in a church in a city).
+    var nestingKinds: [EntityKind] {
+        switch self {
+        case .character: []
+        case .group, .faction: [.group, .faction]
+        case .location: [.location]
+        }
+    }
+
+    var canNest: Bool { !nestingKinds.isEmpty }
+
+    /// Factions and locations are listed as an outline of what is within what.
+    var listsAsOutline: Bool { self == .faction || self == .location }
 
     /// What deleting one also removes, for the confirmation.
     var deleteNote: String {
@@ -74,8 +89,11 @@ final class Entity {
     var name: String = ""
     /// Legacy: no longer shown. `foldRetiredDetails` moves it into the description.
     var epithet: String = ""
-    /// The description: everything about this entity, in free text. Its start shows on cards.
+    /// The description: everything about this entity, in free text, with `!event` and
+    /// `#location` mentions (see `References`). Its start shows on cards.
     var summary: String = ""
+    /// Locations only: the name `#` mentions use (see `LocationReferences`); empty while unnamed.
+    var referenceName: String = ""
     /// Basic field values by key, as JSON. Kept as text so new fields need no change to the store.
     var detailsJSON: String = "{}"
     var createdAt: Date = Date()

@@ -204,7 +204,7 @@ extension TimelineEvent {
     /// Whether this event's account mentions `other`.
     func mentions(_ other: TimelineEvent) -> Bool {
         guard !other.referenceName.isEmpty else { return false }
-        return EventReferences.mentionedNames(in: summary).contains(other.referenceName)
+        return References.mentionedNames(.event, in: summary).contains(other.referenceName)
     }
 
     /// After an edit of the account: links the events newly mentioned in it (not those already
@@ -212,7 +212,7 @@ extension TimelineEvent {
     /// whose mention is gone from both accounts. A dropped link that has timing set is kept.
     func syncMentionLinks(newSince earlierNames: Set<String>) {
         guard let context = modelContext, let world = timeline?.world else { return }
-        let mentioned = EventReferences.mentionedNames(in: summary)
+        let mentioned = References.mentionedNames(.event, in: summary)
             .compactMap { EventReferences.event(named: $0, in: world) }
             .filter { $0 != self }
         let added = mentioned.filter { !earlierNames.contains($0.referenceName) }

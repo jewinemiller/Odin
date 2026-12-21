@@ -1,14 +1,16 @@
 import SwiftData
 import SwiftUI
 
-/// A character's, group's or faction's page: read as a wiki entry by default, with Edit in the
-/// top right for the name, basic facts and description. Relationships are managed while reading.
+/// A character's, group's, faction's or location's page: read as a wiki entry by default, with
+/// Edit in the top right for the name, basic facts and description. Relationships and nesting are
+/// managed while reading. The description can mention events (`!`) and locations (`#`).
 struct EntityScreen: View {
     let entity: Entity
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var isEditing: Bool
+    @State private var descriptionSelection: TextSelection?
 
     init(entity: Entity, startsEditing: Bool = false) {
         self.entity = entity
@@ -19,10 +21,11 @@ struct EntityScreen: View {
         AdaptiveLayout { layout in
             if isEditing {
                 ScrollView {
-                    EntityEditor(entity: entity, onDelete: delete)
+                    EntityEditor(entity: entity, descriptionSelection: $descriptionSelection, onDelete: delete)
                         .padding(OdinMetrics.screenPadding)
                         .odinReadableWidth(720)
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) { suggestions }
             } else {
                 EntityReadView(entity: entity, layout: layout)
             }
@@ -35,6 +38,25 @@ struct EntityScreen: View {
                 OdinEditToggle(isEditing: $isEditing)
             }
         }
+        .onChange(of: isEditing) { _, editing in
+            if !editing { finishEditing() }
+        }
+        .onDisappear { if isEditing { finishEditing() } }
+    }
+
+    private var suggestions: some View {
+        MentionSuggestions(
+            text: Binding(get: { entity.summary }, set: { entity.summary = $0 }),
+            selection: $descriptionSelection,
+            world: entity.world,
+            excluding: entity.kind == .location ? .location(entity) : nil
+        )
+    }
+
+    /// Settles a location's reference name once an edit ends.
+    private func finishEditing() {
+        descriptionSelection = nil
+        LocationReferences.commitName(of: entity)
     }
 
     private func delete() {
@@ -46,12 +68,13 @@ struct EntityScreen: View {
 // MARK: - Reading
 
 /// View mode: header, the basic facts at a glance (locations link to their pages), the
-/// description, and links: relationships, or for a location who names it.
+/// description with its mentions as links, then relationships, nesting, and for a location who
+/// names it.
 private struct EntityReadView: View {
     let entity: Entity
     let layout: LayoutClass
 
-    @State private var openedLocation: Entity?
+    @State private var opened: MentionTarget?
 
     private var facts: [InfoRow] {
         EntityBasics.fields(for: entity.kind).compactMap { field in
@@ -64,25 +87,21 @@ private struct EntityReadView: View {
     /// Opens the location a linked fact names.
     private func open(_ row: InfoRow) {
         let field = EntityBasics.fields(for: entity.kind).first { $0.label == row.label }
-        openedLocation = field.flatMap(entity.location(for:))
-    }
-
-    private var namedHere: Bool {
-        entity.kind == .location && !entity.namedHereBy.isEmpty
+        opened = field.flatMap(entity.location(for:)).map(MentionTarget.location)
     }
 
     var body: some View {
-        WikiScaffold(layout: layout, contents: [], showsSide: !facts.isEmpty || entity.kind.hasRelationships || namedHere) {
+        WikiScaffold(layout: layout, contents: []) {
             header
         } facts: {
             if !facts.isEmpty { OdinInfobox(title: EntityBasics.title, rows: facts, onSelect: open) }
         } article: {
             description
         } related: {
-            if entity.kind.hasRelationships { EntityTiesPanel(entity: entity) }
-            if namedHere { NamedHerePanel(location: entity) }
+            EntityTiesPanel(entity: entity)
+            if entity.kind == .location && !entity.namedHereBy.isEmpty { NamedHerePanel(location: entity) }
         }
-        .navigationDestination(item: $openedLocation) { EntityScreen(entity: $0) }
+        .mentionDestination($opened)
     }
 
     private var header: some View {
@@ -102,13 +121,12 @@ private struct EntityReadView: View {
 
     @ViewBuilder
     private var description: some View {
-        let paragraphs = entity.summary.components(separatedBy: "\n").map(\.trimmed).filter { !$0.isEmpty }
-        if paragraphs.isEmpty {
+        if entity.summary.trimmed.isEmpty {
             Text("No description yet. Tap Edit to write one.")
                 .font(.odinCaption)
                 .foregroundStyle(Color.odinInkGhost)
         } else {
-            WikiProse(paragraphs: paragraphs)
+            MentionText(text: entity.summary, world: entity.world) { opened = $0 }
         }
     }
 }
@@ -118,17 +136,15 @@ private struct EntityReadView: View {
 /// Edit mode: the name, the kind's few basic facts, and a large description. Changes save as you type.
 private struct EntityEditor: View {
     @Bindable var entity: Entity
+    /// The cursor in the description, watched by the screen for `!` and `#` mentions.
+    @Binding var descriptionSelection: TextSelection?
     let onDelete: () -> Void
 
     @State private var isConfirmingDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            OdinField(label: "Name") {
-                TextField(entity.kind.untitledName.capitalized, text: $entity.name)
-                    .font(.odinHeadline)
-                    .odinTextInput()
-            }
+            nameField
             ForEach(EntityBasics.fields(for: entity.kind)) { field in
                 if field.isLocation {
                     LocationField(entity: entity, field: field)
@@ -140,9 +156,16 @@ private struct EntityEditor: View {
                 }
             }
             OdinField(label: "Description") {
-                TextField(entity.kind.descriptionPrompt, text: $entity.summary, axis: .vertical)
-                    .lineLimit(10...30)
-                    .odinTextInput()
+                TextField(
+                    entity.kind.descriptionPrompt + ". Type ! to link an event, # to link a location.",
+                    text: $entity.summary,
+                    selection: $descriptionSelection,
+                    axis: .vertical
+                )
+                .lineLimit(10...30)
+                .odinTextInput { focused in
+                    if !focused { descriptionSelection = nil }
+                }
             }
             Button("Delete \(entity.kind.title)", role: .destructive) { isConfirmingDelete = true }
                 .font(.odinLabel)
@@ -153,6 +176,31 @@ private struct EntityEditor: View {
             Button("Delete \(entity.kind.title)", role: .destructive, action: onDelete)
         } message: {
             Text(entity.kind.deleteNote)
+        }
+    }
+
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            OdinField(label: "Name") {
+                TextField(entity.kind.untitledName.capitalized, text: $entity.name)
+                    .font(.odinHeadline)
+                    .odinTextInput()
+            }
+            referenceHint
+        }
+    }
+
+    /// For a location: the name descriptions and accounts use to link here, as it will be once
+    /// editing ends.
+    @ViewBuilder
+    private var referenceHint: some View {
+        if entity.kind == .location, let world = entity.world {
+            let name = LocationReferences.prospectiveName(for: entity, in: world)
+            if !name.isEmpty {
+                Text("Link to it from any description or account with #\(name)")
+                    .font(.odinCaption)
+                    .foregroundStyle(Color.odinInkFaded)
+            }
         }
     }
 

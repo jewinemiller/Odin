@@ -319,7 +319,7 @@ private struct EventRow: View {
                 .font(.odinHeadline)
                 .foregroundStyle(event.title.isEmpty ? Color.odinInkGhost : Color.odinInk)
             if !event.summary.isEmpty {
-                Text(EventReferences.plainText(event.summary, in: event.timeline?.world))
+                Text(References.plainText(event.summary, in: event.timeline?.world))
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
                     .lineLimit(2)

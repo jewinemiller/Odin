@@ -35,11 +35,15 @@ final class World {
         (timelines ?? []).flatMap { $0.events ?? [] }.sorted { $0.createdAt < $1.createdAt }
     }
 
-    /// Gives every named event without a reference name one, in creation order, so earlier events
-    /// keep the plain name and later duplicates get the numbered ones.
+    /// Gives every named event and location without a reference name one, in creation order, so
+    /// earlier ones keep the plain name and later duplicates get the numbered ones.
     func assignMissingReferenceNames() {
         for event in allEvents where event.referenceName.isEmpty && !event.title.trimmed.isEmpty {
             event.referenceName = EventReferences.uniqueName(for: event, in: self)
+        }
+        let locations = entities(of: .location).sorted { $0.createdAt < $1.createdAt }
+        for location in locations where location.referenceName.isEmpty && !location.name.trimmed.isEmpty {
+            location.referenceName = LocationReferences.uniqueName(for: location, in: self)
         }
     }
 

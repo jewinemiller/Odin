@@ -52,12 +52,12 @@ extension Entity {
 
     // MARK: Nesting
 
-    /// Groups and factions this one is directly part of.
+    /// What this entity is directly part of.
     var containers: [Entity] {
         (outgoingTies ?? []).filter(\.isNesting).compactMap(\.target)
     }
 
-    /// Groups and factions directly part of this one.
+    /// What is directly part of this entity.
     var parts: [Entity] {
         (incomingTies ?? []).filter(\.isNesting).compactMap(\.source)
     }
@@ -79,15 +79,13 @@ extension Entity {
         return false
     }
 
-    /// Whether this entity can be placed within `container`: both are groups or factions, it isn't
-    /// there already, and it wouldn't make a loop (a kingdom inside its own duchy).
+    /// Whether this entity can be placed within `container`: its kind can be (see
+    /// `EntityKind.nestingKinds`), it isn't there already, and it wouldn't make a loop (a kingdom
+    /// inside its own duchy).
     func canNest(within container: Entity) -> Bool {
-        container != self && Self.nestable.contains(kind) && Self.nestable.contains(container.kind)
+        container != self && kind.nestingKinds.contains(container.kind)
             && nestingTie(within: container) == nil && !container.isWithin(self)
     }
-
-    /// The kinds that can be part of one another.
-    static let nestable: Set<EntityKind> = [.group, .faction]
 
     func nest(within container: Entity, in context: ModelContext) {
         let tie = Tie()
