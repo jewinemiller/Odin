@@ -13,7 +13,7 @@ struct EntityTiesPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) {
-            if entity.kind != .character { nesting }
+            if Entity.nestable.contains(entity.kind) { nesting }
             relationships
         }
         .sheet(isPresented: $isAddingRelationship) { AddRelationshipSheet(entity: entity) }
@@ -260,7 +260,7 @@ private struct AddRelationshipSheet: View {
         NavigationStack(path: $path) {
             EntityPicker(
                 world: entity.world,
-                kinds: EntityKind.allCases,
+                kinds: EntityKind.peoples,
                 isAllowed: { $0 != entity },
                 emptyMessage: "No one else here yet. Type a name to create someone new.",
                 onPick: { path.append($0) }

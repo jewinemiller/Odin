@@ -45,7 +45,8 @@ struct EntityScreen: View {
 
 // MARK: - Reading
 
-/// View mode: header, the basic facts at a glance, the description, and relationships.
+/// View mode: header, the basic facts at a glance, the description, and links (for kinds that
+/// have them).
 private struct EntityReadView: View {
     let entity: Entity
     let layout: LayoutClass
@@ -57,14 +58,14 @@ private struct EntityReadView: View {
     }
 
     var body: some View {
-        WikiScaffold(layout: layout, contents: []) {
+        WikiScaffold(layout: layout, contents: [], showsSide: !facts.isEmpty || entity.kind.hasRelationships) {
             header
         } facts: {
             if !facts.isEmpty { OdinInfobox(title: EntityBasics.title, rows: facts) }
         } article: {
             description
         } related: {
-            EntityTiesPanel(entity: entity)
+            if entity.kind.hasRelationships { EntityTiesPanel(entity: entity) }
         }
     }
 
@@ -131,7 +132,7 @@ private struct EntityEditor: View {
         .confirmationDialog("Delete \(entity.displayName)?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete \(entity.kind.title)", role: .destructive, action: onDelete)
         } message: {
-            Text("Its relationships are removed too.")
+            Text(entity.kind.deleteNote)
         }
     }
 

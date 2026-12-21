@@ -50,7 +50,7 @@ struct EntityListView: View {
                 pendingDelete = nil
             }
         } message: {
-            Text("Its relationships are removed too.")
+            Text(kind.deleteNote)
         }
     }
 
@@ -208,14 +208,16 @@ private struct FactionOutline: View {
 
 // MARK: - World section
 
-/// The world page's entry to its characters, groups and factions.
-struct PeoplesSection: View {
+/// A section of the world page with a tile for each of `kinds`, opening its list.
+struct EntityKindsSection: View {
     let world: World
+    let title: String
+    let kinds: [EntityKind]
 
     var body: some View {
-        OdinSectionHeader(title: "Peoples and Powers")
+        OdinSectionHeader(title: title)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
-            ForEach(EntityKind.allCases) { kind in
+            ForEach(kinds) { kind in
                 NavigationLink(value: EntityListRoute(world: world, kind: kind)) { tile(kind) }
                     .buttonStyle(.plain)
             }

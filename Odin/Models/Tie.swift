@@ -78,9 +78,12 @@ extension Entity {
     /// Whether this entity can be placed within `container`: both are groups or factions, it isn't
     /// there already, and it wouldn't make a loop (a kingdom inside its own duchy).
     func canNest(within container: Entity) -> Bool {
-        container != self && kind != .character && container.kind != .character
+        container != self && Self.nestable.contains(kind) && Self.nestable.contains(container.kind)
             && nestingTie(within: container) == nil && !container.isWithin(self)
     }
+
+    /// The kinds that can be part of one another.
+    static let nestable: Set<EntityKind> = [.group, .faction]
 
     func nest(within container: Entity, in context: ModelContext) {
         let tie = Tie()

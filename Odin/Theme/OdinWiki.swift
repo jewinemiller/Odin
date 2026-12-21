@@ -6,9 +6,11 @@ import SwiftUI
 /// - compact: one column: header, key facts, the article, then related panels.
 /// - regular: header across the top, article beside a side column of facts and related panels.
 /// - wide: contents sidebar (left out when `contents` is empty), article and side column.
+/// Without `showsSide`, regular and wide are one readable column, as on a phone.
 struct WikiScaffold<Header: View, Facts: View, Article: View, Related: View>: View {
     let layout: LayoutClass
     let contents: [String]
+    var showsSide = true
     @ViewBuilder var header: Header
     @ViewBuilder var facts: Facts
     @ViewBuilder var article: Article
@@ -19,14 +21,15 @@ struct WikiScaffold<Header: View, Facts: View, Article: View, Related: View>: Vi
             ScrollView {
                 arranged(proxy)
                     .padding(OdinMetrics.screenPadding)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: showsSide ? .infinity : 760, alignment: .leading)
+                    .frame(maxWidth: .infinity)
             }
         }
     }
 
     @ViewBuilder
     private func arranged(_ proxy: ScrollViewProxy) -> some View {
-        switch layout {
+        switch showsSide ? layout : .compact {
         case .compact:
             VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) {
                 header

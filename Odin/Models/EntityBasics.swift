@@ -32,6 +32,7 @@ enum EntityBasics {
             BasicField(key: "seat", label: "Seat", prompt: "Ironhold"),
             BasicField(key: "founded", label: "Founded", prompt: "412 CE"),
         ]
+        case .location: []
         }
     }
 
