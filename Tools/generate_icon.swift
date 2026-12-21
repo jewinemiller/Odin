@@ -1,4 +1,4 @@
-// Generates the Odin app icon (a white Yggdrasil on black) and the in-app emblem (the tree alone).
+// Generates the Odin app icon (a black Yggdrasil on white) and the in-app emblem (the tree alone).
 // Run from the repo root:  swift Tools/generate_icon.swift
 
 import CoreGraphics
@@ -125,13 +125,13 @@ func save(_ ctx: CGContext, to path: String) {
     print("wrote \(path)")
 }
 
-/// The app icon: the white tree on black, inside the margin iOS's rounded mask leaves clear.
+/// The app icon: the black tree on white, inside the margin iOS's rounded mask leaves clear.
 func renderIcon(path: String) {
     let size = CGFloat(1024)
     let ctx = makeContext(size: Int(size), opaque: true)
-    ctx.setFillColor(black)
+    ctx.setFillColor(white)
     ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-    drawFittedTree(ctx, in: CGRect(x: 0, y: 0, width: size, height: size).insetBy(dx: 140, dy: 125), color: white)
+    drawFittedTree(ctx, in: CGRect(x: 0, y: 0, width: size, height: size).insetBy(dx: 140, dy: 125), color: black)
     save(ctx, to: path)
 }
 
