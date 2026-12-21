@@ -133,7 +133,7 @@ private struct AddTieSheet: View {
             .filter { other in
                 other != entity
                     && (filter == nil || other.kind == filter)
-                    && (search.isEmpty || other.displayName.lowercased().contains(search) || other.epithet.lowercased().contains(search))
+                    && (search.isEmpty || other.displayName.lowercased().contains(search) || other.leadDetail.lowercased().contains(search))
             }
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
