@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 /// An entity's links, managed while reading: for groups and factions, what they are part of and
-/// what they include; then relationships in the user's own words.
+/// what they include; then the relationships written on this page.
 struct EntityTiesPanel: View {
     let entity: Entity
 
@@ -19,7 +19,7 @@ struct EntityTiesPanel: View {
         .sheet(isPresented: $isAddingRelationship) { AddRelationshipSheet(entity: entity) }
         .sheet(isPresented: $isPlacing) { PlaceWithinSheet(entity: entity) }
         .sheet(item: $editingTie) { tie in
-            if let other = tie.counterpart(of: entity) {
+            if let other = tie.target {
                 NavigationStack { RelationshipForm(entity: entity, other: .existing(other), existing: tie) }
             }
         }
@@ -35,7 +35,7 @@ struct EntityTiesPanel: View {
                     emptyNote("No relationships yet.")
                 }
                 ForEach(ties) { tie in
-                    if let other = tie.counterpart(of: entity) {
+                    if let other = tie.target {
                         link(to: other, subtitle: relationshipSubtitle(tie, other: other)) {
                             Button("Edit Relationship", systemImage: "pencil") { editingTie = tie }
                             Button("Remove Relationship", systemImage: "trash", role: .destructive) { context.delete(tie) }
@@ -48,9 +48,9 @@ struct EntityTiesPanel: View {
         }
     }
 
-    /// "Father · Human": what the other is to this entity, in gold, then what the other is.
+    /// "Father · Human": the relationship, in gold, then what the other is.
     private func relationshipSubtitle(_ tie: Tie, other: Entity) -> Text {
-        let label = tie.label(seenFrom: entity).trimmed
+        let label = tie.label.trimmed
         guard !label.isEmpty else { return Text(other.descriptor) }
         return Text("\(Text(label).foregroundStyle(Color.odinGold)) · \(other.descriptor)")
     }
@@ -279,8 +279,8 @@ private struct AddRelationshipSheet: View {
     }
 }
 
-/// Says in the user's own words what `other` is to `entity`, and what `entity` is to `other`
-/// (empty when the same). Edits `existing` when given, else adds a new relationship.
+/// Says in the user's own words what `entity`'s relationship with `other` is. Edits `existing`
+/// when given, else adds a new relationship.
 private struct RelationshipForm: View {
     let entity: Entity
     let other: EntityChoice
@@ -289,34 +289,21 @@ private struct RelationshipForm: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @State private var otherIs: String
-    @State private var entityIs: String
+    @State private var label: String
 
     init(entity: Entity, other: EntityChoice, existing: Tie?, onFinish: (() -> Void)? = nil) {
         self.entity = entity
         self.other = other
         self.existing = existing
         self.onFinish = onFinish
-        let forward = existing?.label(seenFrom: entity) ?? ""
-        var reverse = ""
-        if let existing, case .existing(let otherEntity) = other {
-            reverse = existing.label(seenFrom: otherEntity)
-        }
-        _otherIs = State(initialValue: forward)
-        _entityIs = State(initialValue: reverse == forward ? "" : reverse)
+        _label = State(initialValue: existing?.label ?? "")
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                OdinField(label: "\(other.displayName) is \(entity.displayName)'s…") {
-                    TextField("Father, sworn enemy, liege, rival…", text: $otherIs)
-                        .odinTextInput()
-                }
-                OdinField(label: "\(entity.displayName) is \(other.displayName)'s…") {
-                    TextField("Daughter, vassal… or leave empty if the same", text: $entityIs)
-                        .odinTextInput()
-                }
+            OdinField(label: "Relationship with \(other.displayName)") {
+                TextField("Father, sworn enemy, liege, rival…", text: $label)
+                    .odinTextInput()
             }
             .padding(OdinMetrics.screenPadding)
             .odinReadableWidth(560)
@@ -332,17 +319,16 @@ private struct RelationshipForm: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(existing == nil ? "Add" : "Save", action: save)
-                    .disabled(otherIs.trimmed.isEmpty)
+                    .disabled(label.trimmed.isEmpty)
             }
         }
     }
 
     private func save() {
-        let otherEntity = other.resolve(in: entity.world, context: context)
         if let existing {
-            existing.describe(from: entity, to: otherEntity, otherIs: otherIs, entityIs: entityIs)
+            existing.label = label.trimmed
         } else {
-            entity.relate(to: otherEntity, otherIs: otherIs, selfIs: entityIs, in: context)
+            entity.relate(to: other.resolve(in: entity.world, context: context), as: label, in: context)
         }
         if let onFinish { onFinish() } else { dismiss() }
     }

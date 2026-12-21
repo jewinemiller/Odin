@@ -1,22 +1,26 @@
 import Foundation
 import SwiftData
 
-/// A link between two entities. Usually a relationship in the user's own words: what each is to
-/// the other ("Father" and "Daughter", or "Sworn enemy" both ways). When `isNesting`, it says
-/// instead that the source is part of the target (a duchy within a kingdom), which builds the
-/// faction outline.
+/// A link between two entities. Usually a relationship, one way and in the user's own words: on the
+/// source's page, what the target is to it ("Father", "Sworn enemy"). It shows only on the
+/// source's page. When `isNesting`, it says instead that the source is part of the target (a duchy
+/// within a kingdom), which builds the faction outline.
 @Model
 final class Tie {
     var id: UUID = UUID()
     var createdAt: Date = Date()
     var source: Entity?
     var target: Entity?
-    /// What the target is to the source: "Father", "Liege", "Sworn enemy".
+    /// The relationship, as written on the source's page: "Father", "Liege", "Sworn enemy".
     var label: String = ""
-    /// What the source is to the target: "Daughter", "Vassal". Empty when it's the same as `label`.
-    var reverseLabel: String = ""
     /// True when the source is part of the target, rather than related to it.
     var isNesting: Bool = false
+    /// True for relationships made one way. Older ones read both ways; `splitIntoOneWay` makes
+    /// each into two.
+    var isOneWay: Bool = false
+    /// Legacy: what the source was to the target in two-way relationships. `splitIntoOneWay`
+    /// moves it into a tie of its own.
+    var reverseLabel: String = ""
     /// Legacy: the fixed kind of tie from the first version. `convertRetiredKind` turns it into
     /// labels or nesting.
     var kindRaw: String = ""
@@ -24,40 +28,22 @@ final class Tie {
     var note: String = ""
 
     init() {}
-
-    /// The other end of the tie, seen from `entity`.
-    func counterpart(of entity: Entity) -> Entity? {
-        source == entity ? target : source
-    }
-
-    /// What the other end is to `entity`, as written: "Father" on the child's page.
-    func label(seenFrom entity: Entity) -> String {
-        if source == entity { return label }
-        return reverseLabel.trimmed.isEmpty ? label : reverseLabel
-    }
-
-    /// Rewrites the relationship from `entity`'s side: `other` is `entity`'s `otherIs`, and
-    /// `entity` is `other`'s `entityIs` (empty when it's the same).
-    func describe(from entity: Entity, to other: Entity, otherIs: String, entityIs: String) {
-        source = entity
-        target = other
-        label = otherIs.trimmed
-        let reverse = entityIs.trimmed
-        reverseLabel = reverse.caseInsensitiveCompare(label) == .orderedSame ? "" : reverse
-    }
 }
 
 extension Entity {
-    /// Relationships this entity is part of (not nesting), oldest first.
+    /// The relationships written on this entity's page, oldest first.
     var relationships: [Tie] {
-        ties.filter { !$0.isNesting && $0.counterpart(of: self) != nil }
+        (outgoingTies ?? []).filter { !$0.isNesting && $0.target != nil }.sorted { $0.createdAt < $1.createdAt }
     }
 
-    /// Relates this entity to `other` in the user's words.
-    func relate(to other: Entity, otherIs: String, selfIs: String, in context: ModelContext) {
+    /// Writes on this entity's page what its relationship with `other` is.
+    func relate(to other: Entity, as label: String, in context: ModelContext) {
         let tie = Tie()
         context.insert(tie)
-        tie.describe(from: self, to: other, otherIs: otherIs, entityIs: selfIs)
+        tie.source = self
+        tie.target = other
+        tie.label = label.trimmed
+        tie.isOneWay = true
     }
 
     // MARK: Nesting
@@ -121,7 +107,7 @@ extension Tie {
     ]
 
     /// Turns a tie made with a fixed kind into nesting, or into labels with any note added in
-    /// brackets. Does nothing once converted.
+    /// brackets. Does nothing once converted. Run before `splitIntoOneWay`.
     func convertRetiredKind() {
         guard !kindRaw.isEmpty else { return }
         defer {
@@ -136,5 +122,17 @@ extension Tie {
         let detail = note.trimmed.isEmpty ? "" : " (\(note.trimmed))"
         label = names.label + detail
         reverseLabel = names.reverse.isEmpty ? "" : names.reverse + detail
+    }
+
+    /// Splits a relationship from when they read both ways into two one-way ones, so each page
+    /// keeps showing what it showed: the source's keeps `label`, the target's gets `reverseLabel`
+    /// (or `label` when that was empty). Does nothing to nesting or once split.
+    func splitIntoOneWay(in context: ModelContext) {
+        guard !isNesting, !isOneWay else { return }
+        isOneWay = true
+        let reverse = reverseLabel.trimmed.isEmpty ? label : reverseLabel
+        reverseLabel = ""
+        guard let source, let target else { return }
+        target.relate(to: source, as: reverse, in: context)
     }
 }
