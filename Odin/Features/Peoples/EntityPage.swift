@@ -3,7 +3,8 @@ import SwiftUI
 
 /// A character's, group's, faction's or location's page: read as a wiki entry by default, with
 /// Edit in the top right for the name, basic facts and description. Relationships and nesting are
-/// managed while reading. The description can mention events (`!`) and locations (`#`).
+/// managed while reading. The description can mention events (`!`), locations (`#`) and
+/// characters (`@`).
 struct EntityScreen: View {
     let entity: Entity
 
@@ -11,6 +12,8 @@ struct EntityScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var isEditing: Bool
     @State private var descriptionSelection: TextSelection?
+    /// What the description mentioned when editing began; nil when not editing.
+    @State private var mentionsBeforeEditing: MentionSnapshot?
 
     init(entity: Entity, startsEditing: Bool = false) {
         self.entity = entity
@@ -38,10 +41,11 @@ struct EntityScreen: View {
                 OdinEditToggle(isEditing: $isEditing)
             }
         }
+        .onAppear { if isEditing { beginEditing() } }
         .onChange(of: isEditing) { _, editing in
-            if !editing { finishEditing() }
+            editing ? beginEditing() : finishEditing()
         }
-        .onDisappear { if isEditing { finishEditing() } }
+        .onDisappear(perform: finishEditing)
     }
 
     private var suggestions: some View {
@@ -49,14 +53,23 @@ struct EntityScreen: View {
             text: Binding(get: { entity.summary }, set: { entity.summary = $0 }),
             selection: $descriptionSelection,
             world: entity.world,
-            excluding: entity.kind == .location ? .location(entity) : nil
+            excluding: .entity(entity)
         )
     }
 
-    /// Settles a location's reference name once an edit ends.
+    private func beginEditing() {
+        mentionsBeforeEditing = MentionSnapshot(of: entity.summary)
+    }
+
+    /// Settles the reference name (for kinds that can be mentioned) and creates newly mentioned
+    /// characters once an edit ends. Runs once per edit.
     private func finishEditing() {
         descriptionSelection = nil
-        LocationReferences.commitName(of: entity)
+        guard let earlier = mentionsBeforeEditing else { return }
+        mentionsBeforeEditing = nil
+        guard !entity.isDeleted, let world = entity.world else { return }
+        EntityReferences.commitName(of: entity)
+        EntityReferences.createMentionedCharacters(in: entity.summary, newSince: earlier.names(.character), world: world, context: context)
     }
 
     private func delete() {
@@ -87,7 +100,7 @@ private struct EntityReadView: View {
     /// Opens the location a linked fact names.
     private func open(_ row: InfoRow) {
         let field = EntityBasics.fields(for: entity.kind).first { $0.label == row.label }
-        opened = field.flatMap(entity.location(for:)).map(MentionTarget.location)
+        opened = field.flatMap(entity.location(for:)).map(MentionTarget.entity)
     }
 
     var body: some View {
@@ -136,7 +149,7 @@ private struct EntityReadView: View {
 /// Edit mode: the name, the kind's few basic facts, and a large description. Changes save as you type.
 private struct EntityEditor: View {
     @Bindable var entity: Entity
-    /// The cursor in the description, watched by the screen for `!` and `#` mentions.
+    /// The cursor in the description, watched by the screen for mentions.
     @Binding var descriptionSelection: TextSelection?
     let onDelete: () -> Void
 
@@ -157,7 +170,7 @@ private struct EntityEditor: View {
             }
             OdinField(label: "Description") {
                 TextField(
-                    entity.kind.descriptionPrompt + ". Type ! to link an event, # to link a location.",
+                    entity.kind.descriptionPrompt + ". Type ! to link an event, # a location, @ a character.",
                     text: $entity.summary,
                     selection: $descriptionSelection,
                     axis: .vertical
@@ -190,14 +203,14 @@ private struct EntityEditor: View {
         }
     }
 
-    /// For a location: the name descriptions and accounts use to link here, as it will be once
-    /// editing ends.
+    /// For locations and characters: the name descriptions and accounts use to link here, as it
+    /// will be once editing ends.
     @ViewBuilder
     private var referenceHint: some View {
-        if entity.kind == .location, let world = entity.world {
-            let name = LocationReferences.prospectiveName(for: entity, in: world)
+        if let mentionKind = entity.kind.mentionKind, let world = entity.world {
+            let name = EntityReferences.prospectiveName(for: entity, in: world)
             if !name.isEmpty {
-                Text("Link to it from any description or account with #\(name)")
+                Text("Link to \(entity.kind == .character ? "them" : "it") from any description or account with \(String(mentionKind.sigil) + name)")
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
             }

@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// Free text with its `!event` and `#location` mentions shown as links named after what they point
+/// Free text with its `!event`, `#location` and `@character` mentions shown as links named after what they point
 /// to, paragraph by paragraph. Mentions of things no longer in the world stay as typed, faded.
 struct MentionText: View {
     let text: String
@@ -56,12 +56,12 @@ struct MentionText: View {
 }
 
 extension View {
-    /// Pushes the page a followed mention points to: an event's or a location's.
+    /// Pushes the page a followed mention points to: an event's, a location's or a character's.
     func mentionDestination(_ target: Binding<MentionTarget?>) -> some View {
         navigationDestination(item: target) { target in
             switch target {
             case .event(let event): EventScreen(event: event)
-            case .location(let location): EntityScreen(entity: location)
+            case .entity(let entity): EntityScreen(entity: entity)
             }
         }
     }

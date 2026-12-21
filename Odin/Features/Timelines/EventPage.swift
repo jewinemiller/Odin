@@ -39,17 +39,18 @@ struct EventScreen: View {
 }
 
 /// The body of an event page, used full screen on a phone and in the side panel when unfolded.
-/// It owns its scroll view so that `!` and `#` suggestions can sit just above the keyboard.
+/// It owns its scroll view so that mention suggestions can sit just above the keyboard.
 struct EventPage: View {
     let event: TimelineEvent
     @Binding var isEditing: Bool
     @Binding var hasValidYear: Bool
     let onDelete: () -> Void
 
+    @Environment(\.modelContext) private var context
     @State private var opened: MentionTarget?
     @State private var accountSelection: TextSelection?
-    /// The names the account mentioned when editing began; nil when not editing.
-    @State private var mentionsBeforeEditing: Set<String>?
+    /// What the account mentioned when editing began; nil when not editing.
+    @State private var mentionsBeforeEditing: MentionSnapshot?
 
     private var world: World? { event.timeline?.world }
 
@@ -98,16 +99,20 @@ struct EventPage: View {
     }
 
     private func beginEditing() {
-        mentionsBeforeEditing = Set(References.mentionedNames(.event, in: event.summary))
+        mentionsBeforeEditing = MentionSnapshot(of: event.summary)
     }
 
-    /// Settles the event's reference name and links once an edit ends. Runs once per edit.
+    /// Settles the event's reference name and links, and creates newly mentioned characters, once
+    /// an edit ends. Runs once per edit.
     private func finishEditing() {
         accountSelection = nil
-        guard let earlierNames = mentionsBeforeEditing else { return }
+        guard let earlier = mentionsBeforeEditing else { return }
         mentionsBeforeEditing = nil
         EventReferences.commitName(of: event)
-        event.syncMentionLinks(newSince: earlierNames)
+        event.syncMentionLinks(newSince: earlier.names(.event))
+        if let world {
+            EntityReferences.createMentionedCharacters(in: event.summary, newSince: earlier.names(.character), world: world, context: context)
+        }
     }
 }
 

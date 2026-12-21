@@ -157,7 +157,7 @@ enum EntityChoice: Hashable {
             let entity = Entity(kind: kind, name: name)
             context.insert(entity)
             entity.world = world
-            LocationReferences.commitName(of: entity)
+            EntityReferences.commitName(of: entity)
             return entity
         }
     }
