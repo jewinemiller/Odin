@@ -45,28 +45,44 @@ struct EntityScreen: View {
 
 // MARK: - Reading
 
-/// View mode: header, the basic facts at a glance, the description, and links (for kinds that
-/// have them).
+/// View mode: header, the basic facts at a glance (locations link to their pages), the
+/// description, and links: relationships, or for a location who names it.
 private struct EntityReadView: View {
     let entity: Entity
     let layout: LayoutClass
 
+    @State private var openedLocation: Entity?
+
     private var facts: [InfoRow] {
-        EntityBasics.fields(for: entity.kind)
-            .filter { !entity.detail($0).trimmed.isEmpty }
-            .map { InfoRow(label: $0.label, value: entity.detail($0)) }
+        EntityBasics.fields(for: entity.kind).compactMap { field in
+            let value = entity.value(of: field)
+            guard !value.isEmpty else { return nil }
+            return InfoRow(label: field.label, value: value, isLink: entity.location(for: field) != nil)
+        }
+    }
+
+    /// Opens the location a linked fact names.
+    private func open(_ row: InfoRow) {
+        let field = EntityBasics.fields(for: entity.kind).first { $0.label == row.label }
+        openedLocation = field.flatMap(entity.location(for:))
+    }
+
+    private var namedHere: Bool {
+        entity.kind == .location && !entity.namedHereBy.isEmpty
     }
 
     var body: some View {
-        WikiScaffold(layout: layout, contents: [], showsSide: !facts.isEmpty || entity.kind.hasRelationships) {
+        WikiScaffold(layout: layout, contents: [], showsSide: !facts.isEmpty || entity.kind.hasRelationships || namedHere) {
             header
         } facts: {
-            if !facts.isEmpty { OdinInfobox(title: EntityBasics.title, rows: facts) }
+            if !facts.isEmpty { OdinInfobox(title: EntityBasics.title, rows: facts, onSelect: open) }
         } article: {
             description
         } related: {
             if entity.kind.hasRelationships { EntityTiesPanel(entity: entity) }
+            if namedHere { NamedHerePanel(location: entity) }
         }
+        .navigationDestination(item: $openedLocation) { EntityScreen(entity: $0) }
     }
 
     private var header: some View {
@@ -114,9 +130,13 @@ private struct EntityEditor: View {
                     .odinTextInput()
             }
             ForEach(EntityBasics.fields(for: entity.kind)) { field in
-                OdinField(label: field.label) {
-                    TextField(field.prompt, text: binding(for: field))
-                        .odinTextInput()
+                if field.isLocation {
+                    LocationField(entity: entity, field: field)
+                } else {
+                    OdinField(label: field.label) {
+                        TextField(field.prompt, text: binding(for: field))
+                            .odinTextInput()
+                    }
                 }
             }
             OdinField(label: "Description") {

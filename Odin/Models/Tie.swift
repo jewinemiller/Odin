@@ -4,7 +4,8 @@ import SwiftData
 /// A link between two entities. Usually a relationship, one way and in the user's own words: on the
 /// source's page, what the target is to it ("Father", "Sworn enemy"). It shows only on the
 /// source's page. When `isNesting`, it says instead that the source is part of the target (a duchy
-/// within a kingdom), which builds the faction outline.
+/// within a kingdom), which builds the faction outline. When `fieldKey` is set, it fills one of
+/// the source's location fields (a character's Home) with the target location.
 @Model
 final class Tie {
     var id: UUID = UUID()
@@ -15,6 +16,9 @@ final class Tie {
     var label: String = ""
     /// True when the source is part of the target, rather than related to it.
     var isNesting: Bool = false
+    /// The key of the source's location field this tie fills, such as "homeland"; empty for
+    /// relationships and nesting.
+    var fieldKey: String = ""
     /// True for relationships made one way. Older ones read both ways; `splitIntoOneWay` makes
     /// each into two.
     var isOneWay: Bool = false
@@ -33,7 +37,7 @@ final class Tie {
 extension Entity {
     /// The relationships written on this entity's page, oldest first.
     var relationships: [Tie] {
-        (outgoingTies ?? []).filter { !$0.isNesting && $0.target != nil }.sorted { $0.createdAt < $1.createdAt }
+        (outgoingTies ?? []).filter { !$0.isNesting && $0.fieldKey.isEmpty && $0.target != nil }.sorted { $0.createdAt < $1.createdAt }
     }
 
     /// Writes on this entity's page what its relationship with `other` is.
@@ -131,7 +135,7 @@ extension Tie {
     /// keeps showing what it showed: the source's keeps `label`, the target's gets `reverseLabel`
     /// (or `label` when that was empty). Does nothing to nesting or once split.
     func splitIntoOneWay(in context: ModelContext) {
-        guard !isNesting, !isOneWay else { return }
+        guard !isNesting, fieldKey.isEmpty, !isOneWay else { return }
         isOneWay = true
         let reverse = reverseLabel.trimmed.isEmpty ? label : reverseLabel
         reverseLabel = ""

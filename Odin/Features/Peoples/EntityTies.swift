@@ -107,7 +107,7 @@ struct EntityTiesPanel: View {
 }
 
 /// An entity in a list: monogram, name, a line about it, and a chevron.
-private struct EntityRow: View {
+struct EntityRow: View {
     let entity: Entity
     let subtitle: Text
 

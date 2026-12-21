@@ -24,12 +24,15 @@ struct InfoRow: Identifiable {
     var id: String { label }
     let label: String
     let value: String
+    /// Shows the value as a link (forest, with a chevron) that calls the infobox's `onSelect`.
+    var isLink = false
 }
 
 /// Wiki-style key facts, label above value, separated by hairlines.
 struct OdinInfobox: View {
     let title: String
     let rows: [InfoRow]
+    var onSelect: ((InfoRow) -> Void)? = nil
 
     var body: some View {
         OdinPanel(title: title) {
@@ -39,14 +42,31 @@ struct OdinInfobox: View {
                         Text(row.label)
                             .odinEngraved(.odinSmallLabel, tracking: 1.2)
                             .foregroundStyle(Color.odinGold)
-                        Text(row.value)
-                            .font(.odinBody)
-                            .foregroundStyle(Color.odinInk)
-                            .fixedSize(horizontal: false, vertical: true)
+                        value(of: row)
                     }
                     if row.id != rows.last?.id { OdinHairline() }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func value(of row: InfoRow) -> some View {
+        let text = Text(row.value)
+            .font(.odinBody)
+            .fixedSize(horizontal: false, vertical: true)
+        if row.isLink, let onSelect {
+            Button { onSelect(row) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    text
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                }
+                .foregroundStyle(Color.odinForest)
+            }
+            .buttonStyle(.plain)
+        } else {
+            text.foregroundStyle(Color.odinInk)
         }
     }
 }
