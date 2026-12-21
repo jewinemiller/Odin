@@ -163,7 +163,7 @@ struct TimelineDetailView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if showsSidePanel, selectedEvent != nil {
-                EventEditButton(isEditing: $isEditingPanel, canFinish: panelHasValidYear)
+                OdinEditToggle(isEditing: $isEditingPanel, canFinish: panelHasValidYear)
             }
             Button("Add Event", systemImage: "plus") { addEvent() }
             Menu("Timeline", systemImage: "ellipsis") {

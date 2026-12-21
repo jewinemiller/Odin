@@ -32,7 +32,7 @@ struct EventScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                EventEditButton(isEditing: $isEditing, canFinish: hasValidYear)
+                OdinEditToggle(isEditing: $isEditing, canFinish: hasValidYear)
             }
         }
     }

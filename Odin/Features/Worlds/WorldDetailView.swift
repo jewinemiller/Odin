@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// A single world: its description and its timelines.
+/// A single world: its description, its timelines, and its peoples and powers.
 struct WorldDetailView: View {
     let world: World
 
@@ -17,6 +17,7 @@ struct WorldDetailView: View {
                 header
                 OrnamentDivider()
                 timelines
+                PeoplesSection(world: world)
             }
             .padding(OdinMetrics.screenPadding)
             .odinReadableWidth(900)
@@ -30,7 +31,7 @@ struct WorldDetailView: View {
         .confirmationDialog("Delete \(world.name)?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete World", role: .destructive) { deleteWorld() }
         } message: {
-            Text("This deletes the world and every timeline and event in it.")
+            Text("This deletes the world and everything in it: timelines, events, characters, groups and factions.")
         }
     }
 

@@ -20,6 +20,8 @@ struct WorldsView: View {
             .toolbar { toolbar }
             .navigationDestination(for: World.self) { WorldDetailView(world: $0) }
             .navigationDestination(for: Timeline.self) { TimelineDetailView(timeline: $0) }
+            .navigationDestination(for: EntityListRoute.self) { EntityListView(world: $0.world, kind: $0.kind) }
+            .navigationDestination(for: EntityRoute.self) { EntityScreen(entity: $0.entity, startsEditing: $0.startsEditing) }
             .navigationDestination(for: DesignReferenceView.Route.self) { _ in DesignReferenceView() }
             .navigationDestination(for: MockupPage.self) { $0.screen }
             .sheet(isPresented: $isCreatingWorld) { newWorldSheet }

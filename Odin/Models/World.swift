@@ -16,6 +16,10 @@ final class World {
     @Relationship(deleteRule: .cascade, inverse: \Timeline.world)
     var timelines: [Timeline]? = []
 
+    /// Its characters, groups and factions.
+    @Relationship(deleteRule: .cascade, inverse: \Entity.world)
+    var entities: [Entity]? = []
+
     init(name: String, summary: String = "") {
         self.name = name
         self.summary = summary
