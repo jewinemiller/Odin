@@ -22,6 +22,7 @@ struct WorldsView: View {
             .navigationDestination(for: Timeline.self) { TimelineDetailView(timeline: $0) }
             .navigationDestination(for: EntityListRoute.self) { EntityListView(world: $0.world, kind: $0.kind) }
             .navigationDestination(for: EntityRoute.self) { EntityScreen(entity: $0.entity, startsEditing: $0.startsEditing) }
+            .navigationDestination(for: WorldCalendar.self) { CalendarEditor(calendar: $0) }
             .navigationDestination(for: EventRoute.self) { EventScreen(event: $0.event, startsEditing: $0.startsEditing) }
             .navigationDestination(for: DesignReferenceView.Route.self) { _ in DesignReferenceView() }
             .navigationDestination(for: MockupPage.self) { $0.screen }
