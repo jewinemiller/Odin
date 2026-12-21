@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// The editable fields of an age, held apart from the model until the form is confirmed.
@@ -8,6 +9,7 @@ struct AgeDraft {
     var countsDown = false
     /// Nil while the year field is empty; the form can't be saved until it holds a year.
     var startYear: Int? = 0
+    var calendar: WorldCalendar?
 
     init() {}
 
@@ -17,13 +19,15 @@ struct AgeDraft {
         eraBeforeYear = age.eraBeforeYear
         countsDown = age.countsDown
         startYear = age.startYear
+        calendar = age.calendar
     }
 
     var canSave: Bool { startYear != nil }
 
-    /// A new age from the draft. An empty name falls back to `defaultName`.
-    func makeAge(defaultName: String) -> TimelineAge {
+    /// A new age from the draft, inserted into `context`. An empty name falls back to `defaultName`.
+    func makeAge(defaultName: String, in context: ModelContext) -> TimelineAge {
         let age = TimelineAge(name: defaultName)
+        context.insert(age)
         apply(to: age, defaultName: defaultName)
         return age
     }
@@ -34,6 +38,7 @@ struct AgeDraft {
         age.eraBeforeYear = eraBeforeYear
         age.countsDown = countsDown
         if let startYear { age.startYear = startYear }
+        age.calendar = calendar
     }
 
     /// Takes an era as another age writes and counts it.
@@ -54,12 +59,15 @@ struct AgeDraft {
     }
 }
 
-/// The calendar fields of an age: name, starting year, era label and direction.
+/// The calendar fields of an age: name, starting year, era label and direction, and the world
+/// calendar it uses, if any.
 struct AgeFields: View {
     @Binding var draft: AgeDraft
     let namePrompt: String
     /// Eras the timeline's ages already use. No suggestions are shown when empty.
     var suggestedEras: [EraStyle] = []
+    /// The world's calendars. The picker is shown only when there are some.
+    var calendars: [WorldCalendar] = []
 
     var body: some View {
         OdinField(label: "Name of the age") {
@@ -99,6 +107,24 @@ struct AgeFields: View {
         Text(draft.preview)
             .font(.odinCaption)
             .foregroundStyle(draft.canSave ? Color.odinInkFaded : Color.odinEmber)
+        if !calendars.isEmpty { calendarPicker }
+    }
+
+    private var calendarPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            OdinField(label: "Calendar") {
+                Picker("Calendar", selection: $draft.calendar) {
+                    Text("Years only").tag(WorldCalendar?.none)
+                    ForEach(calendars) { Text($0.displayName).tag(Optional($0)) }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Text("With a calendar, the age's events can fall on a day.")
+                .font(.odinCaption)
+                .foregroundStyle(Color.odinInkFaded)
+        }
     }
 
     private var eraSuggestions: some View {
@@ -117,6 +143,7 @@ struct AgeFormSheet: View {
     let confirmTitle: String
     let defaultName: String
     let suggestedEras: [EraStyle]
+    var calendars: [WorldCalendar] = []
     /// Offered only when the timeline has another age left to keep.
     var onDelete: (() -> Void)? = nil
     let onSave: (AgeDraft) -> Void
@@ -130,6 +157,7 @@ struct AgeFormSheet: View {
         confirmTitle: String,
         defaultName: String,
         suggestedEras: [EraStyle],
+        calendars: [WorldCalendar] = [],
         draft: AgeDraft = AgeDraft(),
         onDelete: (() -> Void)? = nil,
         onSave: @escaping (AgeDraft) -> Void
@@ -138,6 +166,7 @@ struct AgeFormSheet: View {
         self.confirmTitle = confirmTitle
         self.defaultName = defaultName
         self.suggestedEras = suggestedEras
+        self.calendars = calendars
         self.onDelete = onDelete
         self.onSave = onSave
         _draft = State(initialValue: draft)
@@ -147,7 +176,7 @@ struct AgeFormSheet: View {
         OdinFormSheet(title: title, confirmTitle: confirmTitle, canConfirm: draft.canSave) {
             onSave(draft)
         } content: {
-            AgeFields(draft: $draft, namePrompt: defaultName, suggestedEras: suggestedEras)
+            AgeFields(draft: $draft, namePrompt: defaultName, suggestedEras: suggestedEras, calendars: calendars)
             if onDelete != nil { deleteButton }
         }
         .presentationDetents([.large])

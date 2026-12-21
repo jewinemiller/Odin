@@ -20,6 +20,9 @@ final class TimelineAge {
     var createdAt: Date = Date()
 
     var timeline: Timeline?
+    /// The calendar the age's years are divided by, which lets its events fall on a day. Nil for
+    /// years only.
+    var calendar: WorldCalendar?
 
     @Relationship(deleteRule: .cascade, inverse: \TimelineEvent.age)
     var events: [TimelineEvent]? = []
@@ -86,8 +89,10 @@ final class TimelineAge {
     }
 
     /// e.g. "Begins 500 BC".
+    /// "Begins 1066 CE", plus the calendar it uses: "Begins 1066 CE · The Reckoning of Kings".
     var calendarDescription: String {
-        "Begins \(formatYear(startYear))"
+        let begins = "Begins \(formatYear(startYear))"
+        return calendar.map { "\(begins) · \($0.displayName)" } ?? begins
     }
 
     /// How this age writes its era, for offering the same era to another age.

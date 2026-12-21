@@ -201,11 +201,10 @@ struct TimelineDetailView: View {
             title: "New Age",
             confirmTitle: "Add",
             defaultName: defaultName,
-            suggestedEras: worldEras
+            suggestedEras: worldEras,
+            calendars: timeline.world?.sortedCalendars ?? []
         ) { draft in
-            let age = draft.makeAge(defaultName: defaultName)
-            context.insert(age)
-            timeline.append(age)
+            timeline.append(draft.makeAge(defaultName: defaultName, in: context))
         }
     }
 
@@ -216,6 +215,7 @@ struct TimelineDetailView: View {
             confirmTitle: "Save",
             defaultName: age.displayName,
             suggestedEras: worldEras,
+            calendars: timeline.world?.sortedCalendars ?? [],
             draft: AgeDraft(age),
             onDelete: canDelete ? { delete(age) } : nil
         ) { draft in

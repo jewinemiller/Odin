@@ -16,7 +16,11 @@ final class World {
     @Relationship(deleteRule: .cascade, inverse: \Timeline.world)
     var timelines: [Timeline]? = []
 
-    /// Its characters, groups and factions.
+    /// Calendars the world's ages can use. Use `sortedCalendars`.
+    @Relationship(deleteRule: .cascade, inverse: \WorldCalendar.world)
+    var calendars: [WorldCalendar]? = []
+
+    /// Its characters, groups, factions and locations.
     @Relationship(deleteRule: .cascade, inverse: \Entity.world)
     var entities: [Entity]? = []
 

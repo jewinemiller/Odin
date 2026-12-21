@@ -1,7 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// A single world: its description, its timelines, its peoples and powers, and its places.
+/// A single world: its description, its timelines and calendars, its peoples and powers, and its
+/// places.
 struct WorldDetailView: View {
     let world: World
 
@@ -17,6 +18,7 @@ struct WorldDetailView: View {
                 header
                 OrnamentDivider()
                 timelines
+                CalendarsSection(world: world)
                 EntityKindsSection(world: world, title: "Peoples and Powers", kinds: EntityKind.peoples)
                 EntityKindsSection(world: world, title: "Places", kinds: [.location])
             }
@@ -32,7 +34,7 @@ struct WorldDetailView: View {
         .confirmationDialog("Delete \(world.name)?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
             Button("Delete World", role: .destructive) { deleteWorld() }
         } message: {
-            Text("This deletes the world and everything in it: timelines, events, characters, groups, factions and locations.")
+            Text("This deletes the world and everything in it: timelines, events, calendars, characters, groups, factions and locations.")
         }
     }
 
@@ -94,13 +96,11 @@ struct WorldDetailView: View {
     }
 
     private var newTimelineSheet: some View {
-        TimelineFormSheet(suggestedEras: world.usedEras) { name, summary, firstAge in
+        TimelineFormSheet(suggestedEras: world.usedEras, calendars: world.sortedCalendars) { name, summary, firstAge in
             let timeline = Timeline(name: name, summary: summary)
             context.insert(timeline)
             timeline.world = world
-            let age = firstAge.makeAge(defaultName: TimelineAge.defaultName(at: 0))
-            context.insert(age)
-            timeline.append(age)
+            timeline.append(firstAge.makeAge(defaultName: TimelineAge.defaultName(at: 0), in: context))
         }
     }
 

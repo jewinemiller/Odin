@@ -5,6 +5,7 @@ import SwiftUI
 struct TimelineFormSheet: View {
     /// Eras already used in the world, offered for the first age.
     let suggestedEras: [EraStyle]
+    var calendars: [WorldCalendar] = []
     let onCreate: (_ name: String, _ summary: String, _ firstAge: AgeDraft) -> Void
 
     @State private var name = ""
@@ -24,7 +25,7 @@ struct TimelineFormSheet: View {
                 summaryPrompt: "Whose history this timeline follows"
             )
             OdinSectionHeader(title: "First Age")
-            AgeFields(draft: $firstAge, namePrompt: firstAgeName, suggestedEras: suggestedEras)
+            AgeFields(draft: $firstAge, namePrompt: firstAgeName, suggestedEras: suggestedEras, calendars: calendars)
         }
         .presentationDetents([.large])
     }

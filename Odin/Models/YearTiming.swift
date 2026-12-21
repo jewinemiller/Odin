@@ -3,8 +3,9 @@ import Foundation
 /// Keeps the order of a year's events true to the timings recorded between them.
 ///
 /// Timed links between events of the same year (and age) tie them together: "B is 3 days after A",
-/// "C is 1 week after A". Following those links gives every connected event a time relative to the
-/// others. The year's order must agree with those times; untimed events can sit anywhere.
+/// "C is 1 week after A". Events with a day in their age's calendar are tied to one another by
+/// their days. Following those ties gives every connected event a time relative to the others.
+/// The year's order must agree with those times; untimed events can sit anywhere.
 /// Months count as 730 hours. Calendars may be invented, so this is only for ordering.
 enum YearTiming {
     /// Hours relative to `event` (at 0) for every event joined to it by timed links within its year,
@@ -20,6 +21,12 @@ enum YearTiming {
                       let hours = link.storedTiming(seenFrom: current).signedHours
                 else { continue }
                 offsets[other.id] = offsets[current.id]! + hours
+                queue.append(other)
+            }
+            guard let day = current.calendarDay else { continue }
+            for other in current.yearSiblings where offsets[other.id] == nil {
+                guard let otherDay = other.calendarDay else { continue }
+                offsets[other.id] = offsets[current.id]! + Double(otherDay - day) * TimeUnit.days.hours
                 queue.append(other)
             }
         }

@@ -46,6 +46,9 @@ struct EventEditorForm: View {
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinEmber)
             }
+            if let calendar = event.age?.calendar {
+                EventDayField(event: event, calendar: calendar)
+            }
             accountField
             turningPointToggle
             Button("Delete Event", role: .destructive) { isConfirmingDelete = true }

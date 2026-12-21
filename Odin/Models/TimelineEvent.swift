@@ -11,6 +11,9 @@ final class TimelineEvent {
     var year: Int = 0
     /// Optional free-text detail about when, such as "late autumn" or "the third night of the siege".
     var dateDetail: String = ""
+    /// The day of the year it happened on in its age's calendar, counted from 1; nil when only the
+    /// year is known. Read it through `calendarDay` and change it with `setDay`.
+    var day: Int? = nil
     var isTurningPoint: Bool = false
     /// Order among the events of the same year in the same age, lowest first. Fantasy calendars
     /// have no reliable months, so the order within a year is arranged by hand.
@@ -66,9 +69,24 @@ final class TimelineEvent {
         age?.formatYear(year) ?? "Year \(year)"
     }
 
-    /// e.g. "1066 CE · late autumn".
+    /// e.g. "1066 CE · late autumn", or with a day in a calendar "1066 CE · December 25".
     var displayDate: String {
-        dateDetail.isEmpty ? displayYear : "\(displayYear) · \(dateDetail)"
+        let date = calendarDay.flatMap { age?.calendar?.write(day: $0, year: displayYear) } ?? displayYear
+        return dateDetail.isEmpty ? date : "\(date) · \(dateDetail)"
+    }
+
+    /// The day it happened on, when its age has a calendar, kept within that calendar's year.
+    var calendarDay: Int? {
+        guard let day, let calendar = age?.calendar else { return nil }
+        return min(max(day, 1), calendar.yearLength)
+    }
+
+    /// Sets the day (nil for none), moving the event among its year's events if the day puts it
+    /// out of order (see `YearTiming`).
+    func setDay(_ newDay: Int?) {
+        guard newDay != day else { return }
+        day = newDay
+        YearTiming.correct(self)
     }
 }
 
