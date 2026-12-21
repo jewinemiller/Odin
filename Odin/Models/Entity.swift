@@ -128,16 +128,6 @@ final class Entity {
     var ties: [Tie] {
         ((outgoingTies ?? []) + (incomingTies ?? [])).sorted { $0.createdAt < $1.createdAt }
     }
-
-    /// Entities this one is directly part of (factions or groups it belongs within).
-    var containers: [Entity] {
-        (outgoingTies ?? []).filter { $0.kind == .partOf }.compactMap(\.target)
-    }
-
-    /// Entities directly part of this one.
-    var parts: [Entity] {
-        (incomingTies ?? []).filter { $0.kind == .partOf }.compactMap(\.source)
-    }
 }
 
 extension World {
