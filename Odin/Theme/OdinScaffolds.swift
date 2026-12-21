@@ -130,6 +130,27 @@ struct NameAndSummarySheet: View {
     }
 }
 
+// MARK: - Edit toggle
+
+/// The toolbar button that switches a page between reading and editing: Edit, then a checkmark.
+struct OdinEditToggle: View {
+    @Binding var isEditing: Bool
+    /// Editing can't end while something required is missing.
+    var canFinish = true
+
+    var body: some View {
+        if isEditing {
+            Button("Done", systemImage: "checkmark") {
+                dismissKeyboard()
+                isEditing = false
+            }
+            .disabled(!canFinish)
+        } else {
+            Button("Edit") { isEditing = true }
+        }
+    }
+}
+
 // MARK: - Width
 
 extension View {

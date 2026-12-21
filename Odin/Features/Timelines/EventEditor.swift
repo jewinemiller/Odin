@@ -158,22 +158,3 @@ struct EventEditorForm: View {
         }
     }
 }
-
-/// The toolbar button that switches an event page between reading and editing.
-struct EventEditButton: View {
-    @Binding var isEditing: Bool
-    /// Editing can't end while the event has no year.
-    var canFinish = true
-
-    var body: some View {
-        if isEditing {
-            Button("Done", systemImage: "checkmark") {
-                dismissKeyboard()
-                isEditing = false
-            }
-            .disabled(!canFinish)
-        } else {
-            Button("Edit") { isEditing = true }
-        }
-    }
-}

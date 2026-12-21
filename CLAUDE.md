@@ -33,6 +33,7 @@ Everything is grouped into **Worlds**, the top-level organizing unit.
 ```
 World ──< Timeline ──< TimelineAge ──< TimelineEvent
                  └────────────────────< TimelineEvent >──< EventLink >──< TimelineEvent
+World ──< Entity (character | group | faction) >──< Tie >──< Entity
 ```
 
 - **World:** name, summary. Has many timelines (cascade delete).
@@ -43,6 +44,8 @@ World ──< Timeline ──< TimelineAge ──< TimelineEvent
 - **EventLink:** links two events (`source`, `target`; shown in both events' **Lore** section). Made automatically when an account mentions an event (`isFromMention`, synced by `TimelineEvent.syncMentionLinks()` when editing ends), or by hand. Timing (`timingKind`, plus `timingYears` as the amount in `timingUnit`: hours, days, weeks, months or years) is stored from the source's side; always read and write it through `storedTiming(seenFrom:)` / `setTiming(_:seenFrom:)` / `timing(seenFrom:)`. Across timelines any span can be recorded. On a shared timeline only spans shorter than a year (hours to months) can be set; saving one moves the linked event into this event's age and year (`align(with:)`), and the recorded timing shows while both stay in that year; otherwise timing is computed from the years (`EventTiming.computed`).
 - **Order within a year** (`YearTiming`): timed links between events of the same year give them relative times (months = 730 hours; for ordering only). The year's order must agree with those times; untimed events can sit anywhere. `YearTiming.place` puts an event just after the last timed event at or before its time. Every way of moving an event (`moveToYear`, `moveToAge`, `moveInYear`, Arrange drag + `YearTiming.correct`) keeps this true, so use them rather than setting `year`, `age` or `orderInYear` directly. Ending an edit links only the mentions newly added in it (`syncMentionLinks(newSince:)`), so a link the user removes stays removed. A mention link is dropped when neither account mentions the other any more, unless it has timing. The UI never shows how a link was made, and any link can be unlinked.
 - Format years through `TimelineAge.formatYear` / `TimelineEvent.displayYear`, never by hand.
+- **Entity:** a character, group or faction (`kind`); one model so any of them can be tied to any other. `name`, `epithet`, `summary`, plus the kind's detailed sketch: fields defined in code by `EntitySketch` (sections of at-a-glance facts and article prose) and stored by key as JSON in `detailsJSON`. Add sketch fields by adding them to the template; never rename or reuse a key. Read and write them with `detail(_:)` / `setDetail(_:for:)`. Belongs to one world (cascade delete with it).
+- **Tie:** a relationship between two entities (`source` → `target`, `kind: TieKind`, `note`). `TieKind` defines each kind's category (Family, Bonds, Allegiance, Diplomacy, Associations), its phrase from each end ("Parent of" / "Child of"), whether it's symmetric, which entity kinds it can join, and for ranked kinds which end is higher. Read ties from an entity's side with `role(seenFrom:)` and create them with `Entity.attach(_:to:as:)`, after checking `canTie` (no self-ties, no duplicates, no loops in ranked kinds such as `partOf` or `parentOf`). Nesting is `partOf`, many-to-many, so a kingdom can be part of an empire and of a coalition at once.
 - `OdinStore.migrate` runs at launch and brings older data up to the current model (currently: `Timeline.ensureAges`, `World.assignMissingReferenceNames`). Don't re-run mention linking there: it would bring back links the user removed. Add future data fixes there.
 
 Rules every model must follow so CloudKit can sync it:
@@ -65,7 +68,8 @@ Rules every model must follow so CloudKit can sync it:
 
 ## Screens
 
-- **Worlds → World → Timeline → Event** on one `NavigationStack` (rooted in `WorldsView`).
+- **Worlds → World → Timeline → Event** and **World → Characters / Groups / Factions → Entity** on one `NavigationStack` (rooted in `WorldsView`, which registers the `Timeline`, `EntityListRoute` and `EntityRoute` destinations).
+- **Entity pages** (`Features/Peoples/`): the world page's Peoples and Powers tiles open `EntityListView` (cards; factions as an outline of what is part of what). `EntityScreen` reads as a wiki entry (`WikiScaffold`) with Edit for the full sketch; relationships (`EntityTiesPanel`) are added, edited and removed while reading. New entities open straight into editing.
 - **Event page** (`EventPage` / `EventScreen`): opens in view mode; the Edit button in the top-right toolbar switches to the editor (and back with the checkmark). On a phone the event is pushed as its own page; unfolded, `EventPage` fills the timeline's side panel and the Edit button sits in the timeline's toolbar. Following a mention pushes the linked event's page, so Back returns to the previous event. Events sharing a year are reordered from the timeline's ••• menu (Arrange Events, drag handles per year) or by long-pressing an event (Move Earlier/Later in Year). Typing `!` in the Account field shows matching events in a strip above the keyboard. Below the account, in view mode, the **Lore** section (`EventLore.swift`) lists linked events with their timing; links can be added, timed and removed there without entering edit mode.
 
 ## Visual Style
@@ -82,7 +86,8 @@ All styling lives in `Odin/Theme/`. Use it; don't hard-code colours, fonts or on
 - **UIKit chrome** (`OdinAppearance.swift`): navigation bar fonts and colours, applied at launch.
 - **Layout** (`OdinLayout.swift`): every screen is designed for three widths through `AdaptiveLayout` / `LayoutClass`: `compact` (standard iPhone or folded Duo), `regular` (Duo unfolded, portrait) and `wide` (Duo unfolded, landscape). `FlowLayout` wraps chips.
 - **Components** (`OdinComponents.swift`): `OdinPanel`, `OdinInfobox`, `OdinChip`, `OdinField`, `OdinMonogram`, `OdinLinkRow`, `OdinBulletList`, `TurningPointBadge`, `OdinYearField` (use it for every year entry: it can be emptied while typing and reports nil, and forms must not save without a year).
-- **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `NameAndSummaryFields`, `NameAndSummarySheet`, `.odinReadableWidth()`.
+- **Wiki** (`OdinWiki.swift`): `WikiScaffold` (header, facts, article, related, laid out for compact / regular / wide, with a tappable contents sidebar when wide), `WikiSection`, `WikiProse`, `WikiTitleBlock`.
+- **Scaffolds** (`OdinScaffolds.swift`): `OdinEmptyState`, `OdinFormSheet`, `OdinEditToggle` (Edit / checkmark toolbar button for view and edit modes), `NameAndSummaryFields`, `NameAndSummarySheet`, `.odinReadableWidth()`.
 - **Keyboard** (`OdinKeyboard.swift`): the Done seal, a checkmark pinned to the top-right corner of the field being edited, which scrolls with it and puts the keyboard away and saves. Mark every text field with `.odinTextInput()` and put it inside an `OdinField` (which shows the seal). Don't use SwiftUI's `.keyboard` toolbar placement.
 
 ## Design Reference
