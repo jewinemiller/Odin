@@ -241,13 +241,7 @@ struct TimelineDetailView: View {
     private func addEvent(to age: TimelineAge? = nil) {
         timeline.ensureAges(in: context)
         guard let age = age ?? timeline.currentAge else { return }
-        let year = age.nextYear
-        let event = TimelineEvent(year: year)
-        event.orderInYear = age.nextOrder(inYear: year)
-        context.insert(event)
-        event.timeline = timeline
-        event.age = age
-        open(event, editing: true)
+        open(age.addEvent(year: age.nextYear, context: context), editing: true)
     }
 
     private func delete(_ event: TimelineEvent) {

@@ -23,6 +23,9 @@ final class TimelineEvent {
     var timeline: Timeline?
     /// The age the event happened in, which gives its year an era.
     var age: TimelineAge?
+    /// The character, group, faction or location this is an important date of, when it was added
+    /// from their page (see `Entity.addImportantDate`). The event page links back to it.
+    var subject: Entity?
 
     /// Links in its Lore, by which end of the link this event is (see `EventLink`). Use `links` for both.
     @Relationship(deleteRule: .cascade, inverse: \EventLink.source)
