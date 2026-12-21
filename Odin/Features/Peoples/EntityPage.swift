@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 /// A character's, group's or faction's page: read as a wiki entry by default, with Edit in the
-/// top right for the full sketch. Relationships are managed while reading.
+/// top right for the name, basic facts and description. Relationships are managed while reading.
 struct EntityScreen: View {
     let entity: Entity
 
@@ -45,42 +45,26 @@ struct EntityScreen: View {
 
 // MARK: - Reading
 
-/// View mode: header, the facts at a glance, the article of filled-in sketch sections, and
-/// relationships.
+/// View mode: header, the basic facts at a glance, the description, and relationships.
 private struct EntityReadView: View {
     let entity: Entity
     let layout: LayoutClass
 
-    private var proseSections: [SketchSection] {
-        EntitySketch.sections(for: entity.kind)
-            .map { section in SketchSection(title: section.title, fields: section.fields.filter { !$0.isFact }) }
-            .filter { section in section.fields.contains { !entity.detail($0).trimmed.isEmpty } }
-    }
-
     private var facts: [InfoRow] {
-        EntitySketch.sections(for: entity.kind)
-            .flatMap(\.fields)
-            .filter { $0.isFact && !entity.detail($0).trimmed.isEmpty }
+        EntityBasics.fields(for: entity.kind)
+            .filter { !entity.detail($0).trimmed.isEmpty }
             .map { InfoRow(label: $0.label, value: entity.detail($0)) }
     }
 
     var body: some View {
-        WikiScaffold(layout: layout, contents: proseSections.map(\.title) + ["Relationships"]) {
+        WikiScaffold(layout: layout, contents: []) {
             header
         } facts: {
-            if !facts.isEmpty { OdinInfobox(title: EntitySketch.factsTitle, rows: facts) }
+            if !facts.isEmpty { OdinInfobox(title: EntityBasics.title, rows: facts) }
         } article: {
-            if proseSections.isEmpty && entity.summary.isEmpty {
-                Text("This \(entity.kind.title.lowercased()) has no sketch yet. Tap Edit to write one.")
-                    .font(.odinCaption)
-                    .foregroundStyle(Color.odinInkGhost)
-            }
-            ForEach(proseSections) { section in
-                WikiSection(title: section.title) { sectionBody(section) }
-            }
+            description
         } related: {
             EntityTiesPanel(entity: entity)
-                .id("Relationships")
         }
     }
 
@@ -88,52 +72,33 @@ private struct EntityReadView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 18) {
                 OdinMonogram(name: entity.displayName, size: layout == .compact ? 76 : 96)
-                WikiTitleBlock(name: entity.displayName, epithet: entity.epithet, tags: tags)
-            }
-            if !entity.summary.isEmpty {
-                WikiProse(paragraphs: paragraphs(of: entity.summary))
+                WikiTitleBlock(name: entity.displayName, epithet: "", tags: tags)
             }
             OrnamentDivider()
         }
     }
 
-    /// The kind, and for groups and factions what sort they are.
+    /// The kind, and what sort of thing it is if filled in.
     private var tags: [String] {
-        var tags = [entity.kind.title]
-        if let type = EntitySketch.typeField(for: entity.kind) {
-            let value = entity.detail(type).trimmed
-            if !value.isEmpty { tags.append(value) }
-        }
-        return tags
+        [entity.kind.title, entity.leadDetail].filter { !$0.isEmpty }
     }
 
-    /// A section's filled-in fields. A lone field needs no heading of its own.
     @ViewBuilder
-    private func sectionBody(_ section: SketchSection) -> some View {
-        let filled = section.fields.filter { !entity.detail($0).trimmed.isEmpty }
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(filled) { field in
-                VStack(alignment: .leading, spacing: 6) {
-                    if section.fields.count > 1 {
-                        Text(field.label)
-                            .odinEngraved(.odinSmallLabel, tracking: 1.5)
-                            .foregroundStyle(Color.odinGold)
-                    }
-                    WikiProse(paragraphs: paragraphs(of: entity.detail(field)))
-                }
-            }
+    private var description: some View {
+        let paragraphs = entity.summary.components(separatedBy: "\n").map(\.trimmed).filter { !$0.isEmpty }
+        if paragraphs.isEmpty {
+            Text("No description yet. Tap Edit to write one.")
+                .font(.odinCaption)
+                .foregroundStyle(Color.odinInkGhost)
+        } else {
+            WikiProse(paragraphs: paragraphs)
         }
-    }
-
-    private func paragraphs(of text: String) -> [String] {
-        text.components(separatedBy: "\n").map(\.trimmed).filter { !$0.isEmpty }
     }
 }
 
 // MARK: - Editing
 
-/// Edit mode: the name and summary, then every sketch field of the kind, section by section.
-/// Changes save as you type.
+/// Edit mode: the name, the kind's few basic facts, and a large description. Changes save as you type.
 private struct EntityEditor: View {
     @Bindable var entity: Entity
     let onDelete: () -> Void
@@ -147,25 +112,16 @@ private struct EntityEditor: View {
                     .font(.odinHeadline)
                     .odinTextInput()
             }
-            OdinField(label: entity.kind.epithetLabel) {
-                TextField(entity.kind.epithetPrompt, text: $entity.epithet)
-                    .odinTextInput()
-            }
-            OdinField(label: "In brief") {
-                TextField(entity.kind.summaryPrompt, text: $entity.summary, axis: .vertical)
-                    .lineLimit(3...8)
-                    .odinTextInput()
-            }
-            ForEach(EntitySketch.sections(for: entity.kind)) { section in
-                OdinSectionHeader(title: section.title)
-                    .padding(.top, 8)
-                ForEach(section.fields) { field in
-                    OdinField(label: field.label) {
-                        TextField(field.prompt, text: binding(for: field), axis: .vertical)
-                            .lineLimit(field.isFact ? 1...3 : 3...12)
-                            .odinTextInput()
-                    }
+            ForEach(EntityBasics.fields(for: entity.kind)) { field in
+                OdinField(label: field.label) {
+                    TextField(field.prompt, text: binding(for: field))
+                        .odinTextInput()
                 }
+            }
+            OdinField(label: "Description") {
+                TextField(entity.kind.descriptionPrompt, text: $entity.summary, axis: .vertical)
+                    .lineLimit(10...30)
+                    .odinTextInput()
             }
             Button("Delete \(entity.kind.title)", role: .destructive) { isConfirmingDelete = true }
                 .font(.odinLabel)
@@ -179,7 +135,7 @@ private struct EntityEditor: View {
         }
     }
 
-    private func binding(for field: SketchField) -> Binding<String> {
+    private func binding(for field: BasicField) -> Binding<String> {
         Binding(
             get: { entity.detail(field) },
             set: { entity.setDetail($0, for: field) }

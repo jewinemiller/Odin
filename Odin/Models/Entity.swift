@@ -31,7 +31,7 @@ enum EntityKind: String, CaseIterable, Identifiable {
     /// What the kind covers, for the world's page.
     var blurb: String {
         switch self {
-        case .character: "The people of the world, each sketched in full."
+        case .character: "The people of the world."
         case .group: "Guilds, fellowships, orders and adventuring parties."
         case .faction: "Realms and powers, from empires and coalitions to street gangs."
         }
@@ -39,41 +39,28 @@ enum EntityKind: String, CaseIterable, Identifiable {
 
     var untitledName: String { "Unnamed \(title.lowercased())" }
 
-    /// What the short line under the name is for.
-    var epithetLabel: String {
-        self == .character ? "Epithet or title" : "Also known as"
-    }
-
-    var epithetPrompt: String {
+    var descriptionPrompt: String {
         switch self {
-        case .character: "The Grey Wanderer"
-        case .group: "The Company of the Vale"
-        case .faction: "The Iron Crown"
-        }
-    }
-
-    var summaryPrompt: String {
-        switch self {
-        case .character: "Who they are, in a few lines"
-        case .group: "What this group is, in a few lines"
-        case .faction: "What this faction is, in a few lines"
+        case .character: "Who they are, how they look, what they want: anything worth remembering"
+        case .group: "What this group is, who belongs and what it does: anything worth remembering"
+        case .faction: "What this faction is, what it holds and what it wants: anything worth remembering"
         }
     }
 }
 
-/// A character, group or faction in a world. Everything beyond the name, epithet and summary is a
-/// sketch field from the kind's template (`EntitySketch`), stored by key.
+/// A character, group or faction in a world: a name, a few basic facts (`EntityBasics`, stored by
+/// key) and a free-text description.
 @Model
 final class Entity {
     var id: UUID = UUID()
     /// `EntityKind` raw value.
     var kindRaw: String = EntityKind.character.rawValue
     var name: String = ""
-    /// A short line under the name: "the Grey", "Kingdom of the North".
+    /// Legacy: no longer shown. `foldRetiredDetails` moves it into the description.
     var epithet: String = ""
-    /// A few lines on who or what this is; shown on cards and at the top of the page.
+    /// The description: everything about this entity, in free text. Its start shows on cards.
     var summary: String = ""
-    /// Sketch field values by key, as JSON. Kept as text so new fields need no change to the store.
+    /// Basic field values by key, as JSON. Kept as text so new fields need no change to the store.
     var detailsJSON: String = "{}"
     var createdAt: Date = Date()
 
@@ -99,7 +86,7 @@ final class Entity {
         name.trimmed.isEmpty ? kind.untitledName : name
     }
 
-    // MARK: Sketch fields
+    // MARK: Basic fields
 
     var details: [String: String] {
         get {
@@ -114,21 +101,25 @@ final class Entity {
         }
     }
 
-    func detail(_ field: SketchField) -> String {
+    func detail(_ field: BasicField) -> String {
         details[field.key] ?? ""
     }
 
-    func setDetail(_ value: String, for field: SketchField) {
+    func setDetail(_ value: String, for field: BasicField) {
         var all = details
         all[field.key] = value
         details = all
     }
 
-    /// A short descriptor for cards and rows: the epithet, else the kind of group or faction, else the kind.
+    /// What sort of thing this is (folk, or kind of group or faction), if filled in.
+    var leadDetail: String {
+        guard let field = EntityBasics.leadField(for: kind) else { return "" }
+        return detail(field).trimmed
+    }
+
+    /// A short descriptor for cards and rows: the lead detail, else the kind.
     var descriptor: String {
-        if !epithet.trimmed.isEmpty { return epithet }
-        if let type = EntitySketch.typeField(for: kind), !detail(type).trimmed.isEmpty { return detail(type) }
-        return kind.title
+        leadDetail.isEmpty ? kind.title : leadDetail
     }
 
     // MARK: Ties

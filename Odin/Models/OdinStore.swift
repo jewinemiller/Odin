@@ -24,6 +24,8 @@ enum OdinStore {
         timelines.forEach { $0.ensureAges(in: context) }
         let worlds = (try? context.fetch(FetchDescriptor<World>())) ?? []
         worlds.forEach { $0.assignMissingReferenceNames() }
+        let entities = (try? context.fetch(FetchDescriptor<Entity>())) ?? []
+        entities.forEach { $0.foldRetiredDetails() }
         try? context.save()
     }
 }

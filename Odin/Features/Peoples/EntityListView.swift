@@ -92,7 +92,7 @@ struct EntityListView: View {
 
 // MARK: - Card
 
-/// An entity at a glance: monogram, name, what it is, and its summary.
+/// An entity at a glance: monogram, name, what it is, and the start of its description.
 struct EntityCard: View {
     let entity: Entity
 
@@ -106,8 +106,8 @@ struct EntityCard: View {
                 Text(entity.descriptor)
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinGold)
-                if !entity.summary.isEmpty {
-                    Text(entity.summary)
+                if !entity.summary.trimmed.isEmpty {
+                    Text(entity.summary.split(whereSeparator: \.isNewline).joined(separator: " "))
                         .font(.odinCaption)
                         .foregroundStyle(Color.odinInkFaded)
                         .lineLimit(2)

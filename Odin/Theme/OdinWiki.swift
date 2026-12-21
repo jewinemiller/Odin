@@ -5,7 +5,7 @@ import SwiftUI
 /// Shared layout for wiki-style pages (characters, groups, factions, and later locations).
 /// - compact: one column: header, key facts, the article, then related panels.
 /// - regular: header across the top, article beside a side column of facts and related panels.
-/// - wide: contents sidebar, article and side column.
+/// - wide: contents sidebar (left out when `contents` is empty), article and side column.
 struct WikiScaffold<Header: View, Facts: View, Article: View, Related: View>: View {
     let layout: LayoutClass
     let contents: [String]
@@ -44,10 +44,12 @@ struct WikiScaffold<Header: View, Facts: View, Article: View, Related: View>: Vi
             }
         case .wide:
             HStack(alignment: .top, spacing: 24) {
-                ContentsSidebar(sections: contents) { section in
-                    withAnimation { proxy.scrollTo(section, anchor: .top) }
+                if !contents.isEmpty {
+                    ContentsSidebar(sections: contents) { section in
+                        withAnimation { proxy.scrollTo(section, anchor: .top) }
+                    }
+                    .frame(width: 170)
                 }
-                .frame(width: 170)
                 column {
                     header
                     article
