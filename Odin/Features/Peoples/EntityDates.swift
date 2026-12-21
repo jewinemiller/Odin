@@ -118,7 +118,7 @@ private struct AddDateSheet: View {
     @ViewBuilder
     private var fields: some View {
         OdinField(label: "Event") {
-            TextField(titlePrompt, text: $title)
+            TextField("What happened", text: $title)
                 .font(.odinHeadline)
                 .odinTextInput()
         }
@@ -146,9 +146,6 @@ private struct AddDateSheet: View {
         .frame(maxWidth: 220, alignment: .leading)
     }
 
-    private var titlePrompt: String {
-        entity.kind == .character ? "Birth of \(entity.displayName)" : "Founding of \(entity.displayName)"
-    }
 
     @ViewBuilder
     private var era: some View {

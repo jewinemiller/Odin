@@ -14,7 +14,8 @@ struct BasicField: Identifiable, Hashable {
 }
 
 /// The few facts each kind of entity has, shown at a glance beside its description.
-/// Everything else goes in the description.
+/// Everything else goes in the description, and dates (a founding, a birth) are important dates
+/// on a timeline.
 enum EntityBasics {
     static let title = "At a Glance"
 
@@ -28,12 +29,10 @@ enum EntityBasics {
         case .group: [
             BasicField(key: "type", label: "Kind", prompt: "Guild, fellowship, adventuring party…"),
             BasicField(key: "base", label: "Based in", prompt: "The Gilded Hart", isLocation: true),
-            BasicField(key: "founded", label: "Founded", prompt: "1066 CE"),
         ]
         case .faction: [
             BasicField(key: "type", label: "Kind", prompt: "Kingdom, empire, coalition, street gang…"),
             BasicField(key: "seat", label: "Seat", prompt: "Ironhold", isLocation: true),
-            BasicField(key: "founded", label: "Founded", prompt: "412 CE"),
         ]
         case .location: []
         }
