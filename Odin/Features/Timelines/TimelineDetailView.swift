@@ -309,7 +309,7 @@ private struct EventRow: View {
             Text(event.displayDate)
                 .odinEngraved(.odinSmallLabel, tracking: 1.5)
                 .foregroundStyle(Color.odinGold)
-            Text(event.displayTitle)
+            Text(event.headline)
                 .font(.odinHeadline)
                 .foregroundStyle(event.title.isEmpty ? Color.odinInkGhost : Color.odinInk)
             if !event.summary.isEmpty {

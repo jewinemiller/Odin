@@ -42,6 +42,25 @@ final class TimelineEvent {
         title.isEmpty ? "Untitled event" : title
     }
 
+    /// The title as shown on the timeline and wherever events are listed: an important date leads
+    /// with whose it is ("Bob — Born"), unless its title already names them.
+    var headline: String {
+        subjectPrefix.map { "\($0) — \(displayTitle)" } ?? displayTitle
+    }
+
+    /// What the reference name is made from: the title, led by the subject's name as in `headline`.
+    var referenceTitle: String {
+        subjectPrefix.map { "\($0) \(title)" } ?? title
+    }
+
+    /// For an important date whose title doesn't already name its subject, the subject's name.
+    private var subjectPrefix: String? {
+        guard let name = subject?.name.trimmed, !name.isEmpty, !title.trimmed.isEmpty,
+              !title.localizedCaseInsensitiveContains(name)
+        else { return nil }
+        return name
+    }
+
     /// The year in its age's calendar, e.g. "1066 CE".
     var displayYear: String {
         age?.formatYear(year) ?? "Year \(year)"

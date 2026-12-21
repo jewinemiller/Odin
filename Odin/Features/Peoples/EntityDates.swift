@@ -84,7 +84,7 @@ private struct AddDateSheet: View {
     let entity: Entity
 
     @Environment(\.modelContext) private var context
-    @State private var title: String
+    @State private var title = ""
     @State private var timeline: Timeline?
     @State private var age: TimelineAge?
     @State private var year: Int?
@@ -92,7 +92,6 @@ private struct AddDateSheet: View {
     init(entity: Entity) {
         self.entity = entity
         let timeline = entity.world?.sortedTimelines.first
-        _title = State(initialValue: entity.name.trimmed.isEmpty ? "" : entity.name.trimmed + " ")
         _timeline = State(initialValue: timeline)
         _age = State(initialValue: timeline?.currentAge)
     }
@@ -118,11 +117,11 @@ private struct AddDateSheet: View {
     @ViewBuilder
     private var fields: some View {
         OdinField(label: "Event") {
-            TextField("What happened", text: $title)
+            TextField("Born, crowned, conquered…", text: $title)
                 .font(.odinHeadline)
                 .odinTextInput()
         }
-        Text("As it will appear on the timeline. You can write its account on the event's page.")
+        Text("On the timeline it reads “\(entity.displayName) — \(title.trimmed.isEmpty ? "…" : title.trimmed)”. You can write its account on the event's page.")
             .font(.odinCaption)
             .foregroundStyle(Color.odinInkFaded)
         if timelines.count > 1 {
