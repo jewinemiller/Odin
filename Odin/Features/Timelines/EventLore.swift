@@ -81,7 +81,7 @@ private struct LinkedEventRow: View {
             Button(action: onOpen) {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(other.displayTitle)
+                        Text(other.headline)
                             .font(.odinHeadline)
                             .foregroundStyle(Color.odinInk)
                         Text(placeLine)
@@ -162,7 +162,7 @@ private struct LinkTimingSheet: View {
         return !YearTiming.sharesYear(other, with: event)
     }
 
-    private var otherTitle: String { other?.displayTitle ?? "The linked event" }
+    private var otherTitle: String { other?.headline ?? "The linked event" }
 
     private var needsSpan: Bool { kind == .before || kind == .after }
 
@@ -218,12 +218,12 @@ private struct LinkTimingSheet: View {
     /// e.g. "The Fall of Eld happened 12 years before The Siege of Varn."
     private var sentence: String {
         switch kind {
-        case .unset: return "No timing is recorded between \(otherTitle) and \(event.displayTitle)."
-        case .sameTime: return "\(otherTitle) happened at the same time as \(event.displayTitle)."
+        case .unset: return "No timing is recorded between \(otherTitle) and \(event.headline)."
+        case .sameTime: return "\(otherTitle) happened at the same time as \(event.headline)."
         case .before, .after:
             guard let span else { return "Enter how far apart they happened." }
             let direction = kind == .before ? "before" : "after"
-            return "\(otherTitle) happened \(span.description) \(direction) \(event.displayTitle)."
+            return "\(otherTitle) happened \(span.description) \(direction) \(event.headline)."
         }
     }
 
@@ -292,7 +292,7 @@ private struct LinkEventSheet: View {
         let search = query.trimmed.lowercased()
         return all.filter { other in
             other != event && event.link(with: other) == nil
-                && (search.isEmpty || other.displayTitle.lowercased().contains(search))
+                && (search.isEmpty || other.headline.lowercased().contains(search))
         }
     }
 
@@ -335,7 +335,7 @@ private struct LinkEventSheet: View {
                     dismiss()
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(other.displayTitle)
+                        Text(other.headline)
                             .font(.odinHeadline)
                             .foregroundStyle(Color.odinInk)
                         Text([other.timeline?.name ?? "", other.displayDate].filter { !$0.isEmpty }.joined(separator: " · "))

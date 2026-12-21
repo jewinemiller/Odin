@@ -31,7 +31,7 @@ struct MentionSuggestions: View {
             if case .event(let event) = excluding { excludedEvent = event }
             return EventReferences.matches(for: token.query, in: world, excluding: excludedEvent).map { event in
                 let detail = [event.timeline?.name, event.displayYear].compactMap { $0 }.joined(separator: " · ")
-                return Suggestion(id: event.persistentModelID, name: event.referenceName, title: event.displayTitle, detail: detail)
+                return Suggestion(id: event.persistentModelID, name: event.referenceName, title: event.headline, detail: detail)
             }
         case .location, .character:
             guard let kind = token.kind.entityKind else { return [] }

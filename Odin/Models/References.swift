@@ -248,7 +248,7 @@ extension MentionTarget {
     /// The name a mention shows in place of its reference name.
     var title: String {
         switch self {
-        case .event(let event): event.displayTitle
+        case .event(let event): event.headline
         case .entity(let entity): entity.displayName
         }
     }

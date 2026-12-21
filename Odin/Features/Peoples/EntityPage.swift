@@ -69,6 +69,8 @@ struct EntityScreen: View {
         mentionsBeforeEditing = nil
         guard !entity.isDeleted, let world = entity.world else { return }
         EntityReferences.commitName(of: entity)
+        // A renamed entity renames its important dates' reference names, which lead with its name.
+        (entity.importantDates ?? []).forEach(EventReferences.commitName)
         EntityReferences.createMentionedCharacters(in: entity.summary, newSince: earlier.names(.character), world: world, context: context)
     }
 

@@ -109,7 +109,7 @@ private struct ArrangeRow: View {
                 Diamond().fill(Color.odinGold).frame(width: 8, height: 8)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(event.displayTitle)
+                Text(event.headline)
                     .font(.odinHeadline)
                     .foregroundStyle(event.title.isEmpty ? Color.odinInkGhost : Color.odinInk)
                 if !event.dateDetail.isEmpty {
@@ -133,7 +133,7 @@ private struct ArrangeRow: View {
             guard let other = link.counterpart(of: event), YearTiming.sharesYear(event, with: other) else { continue }
             let timing = link.storedTiming(seenFrom: other)
             guard timing.signedHours != nil else { continue }
-            return "\(timing.description) \(other.displayTitle)"
+            return "\(timing.description) \(other.headline)"
         }
         return nil
     }
