@@ -1,12 +1,16 @@
 import Foundation
 import SwiftData
 
-/// The kinds of being or body a world is peopled with. All are `Entity`s, so any of them can be
-/// tied to any other (see `Tie`).
+/// The kinds of thing a world holds: the beings and bodies it is peopled with, and its places.
+/// All are `Entity`s, sharing one page, list and editor.
 enum EntityKind: String, CaseIterable, Identifiable {
     case character
     case group
     case faction
+    case location
+
+    /// The kinds that have relationships with one another (see `Tie`).
+    static let peoples: [EntityKind] = [.character, .group, .faction]
 
     var id: String { rawValue }
 
@@ -15,6 +19,7 @@ enum EntityKind: String, CaseIterable, Identifiable {
         case .character: "Character"
         case .group: "Group"
         case .faction: "Faction"
+        case .location: "Location"
         }
     }
 
@@ -25,6 +30,7 @@ enum EntityKind: String, CaseIterable, Identifiable {
         case .character: "person"
         case .group: "person.3"
         case .faction: "flag"
+        case .location: "mappin.and.ellipse"
         }
     }
 
@@ -34,22 +40,32 @@ enum EntityKind: String, CaseIterable, Identifiable {
         case .character: "The people of the world."
         case .group: "Guilds, fellowships, orders and adventuring parties."
         case .faction: "Realms and powers, from empires and coalitions to street gangs."
+        case .location: "Lands, cities, wilds and ruins: the places of the world."
         }
     }
 
     var untitledName: String { "Unnamed \(title.lowercased())" }
+
+    /// Locations are only a name and a description for now: no relationships or nesting.
+    var hasRelationships: Bool { self != .location }
+
+    /// What deleting one also removes, for the confirmation.
+    var deleteNote: String {
+        hasRelationships ? "Its relationships are removed too." : "This can't be undone."
+    }
 
     var descriptionPrompt: String {
         switch self {
         case .character: "Who they are, how they look, what they want: anything worth remembering"
         case .group: "What this group is, who belongs and what it does: anything worth remembering"
         case .faction: "What this faction is, what it holds and what it wants: anything worth remembering"
+        case .location: "What this place is like, where it lies and what happened there: anything worth remembering"
         }
     }
 }
 
-/// A character, group or faction in a world: a name, a few basic facts (`EntityBasics`, stored by
-/// key) and a free-text description.
+/// A character, group, faction or location in a world: a name, a few basic facts (`EntityBasics`,
+/// stored by key; locations have none) and a free-text description.
 @Model
 final class Entity {
     var id: UUID = UUID()
