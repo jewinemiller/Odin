@@ -78,16 +78,20 @@ final class EventLink {
         timingUnit = span.unit.rawValue
     }
 
-    /// Whether the two events sit on different timelines, so their timing has to be set by hand.
+    /// Whether the two events sit on different timelines, so their dates can't be compared.
     var crossesTimelines: Bool {
         source?.timeline != target?.timeline
     }
 
-    /// The timing to show from `event`'s side: worked out from the years on a shared timeline,
-    /// otherwise as recorded.
+    /// The timing to show from `event`'s side. Across timelines, as recorded. On a shared timeline,
+    /// as recorded while both events are in the same year (timings there are shorter than a year),
+    /// otherwise worked out from their years.
     func timing(seenFrom event: TimelineEvent) -> EventTiming {
         guard let other = counterpart(of: event) else { return .unset }
-        return EventTiming.computed(between: event, and: other) ?? storedTiming(seenFrom: event)
+        let stored = storedTiming(seenFrom: event)
+        if crossesTimelines { return stored }
+        if stored != .unset, YearTiming.sharesYear(event, with: other) { return stored }
+        return EventTiming.computed(between: event, and: other) ?? stored
     }
 }
 

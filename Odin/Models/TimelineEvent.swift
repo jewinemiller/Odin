@@ -58,18 +58,27 @@ extension TimelineEvent {
         age?.events(inYear: year) ?? [self]
     }
 
-    var canMoveEarlierInYear: Bool { yearSiblings.first != self }
-    var canMoveLaterInYear: Bool { yearSiblings.last != self }
+    /// Whether the event can move one place earlier without breaking a timing.
+    var canMoveEarlierInYear: Bool { orderAfterMoving(by: -1) != nil }
+    /// Whether the event can move one place later without breaking a timing.
+    var canMoveLaterInYear: Bool { orderAfterMoving(by: 1) != nil }
 
     /// Moves the event one place earlier (negative) or later (positive) among its year's events.
     func moveInYear(by offset: Int) {
+        guard let order = orderAfterMoving(by: offset) else { return }
+        TimelineEvent.renumber(order)
+    }
+
+    /// The year's order with this event moved, or nil if it can't move that way: it's at the end,
+    /// or its timings with other events would no longer hold.
+    private func orderAfterMoving(by offset: Int) -> [TimelineEvent]? {
         var siblings = yearSiblings
-        guard let index = siblings.firstIndex(of: self) else { return }
-        let destination = min(max(index + offset, 0), siblings.count - 1)
-        guard destination != index else { return }
+        guard let index = siblings.firstIndex(of: self) else { return nil }
+        let destination = index + offset
+        guard siblings.indices.contains(destination) else { return nil }
         siblings.remove(at: index)
         siblings.insert(self, at: destination)
-        TimelineEvent.renumber(siblings)
+        return YearTiming.isPlaced(self, in: siblings) ? siblings : nil
     }
 
     /// Fixes the given order as the events' order within their year.
@@ -79,10 +88,32 @@ extension TimelineEvent {
         }
     }
 
-    /// Changes the year, placing the event last among the events already in its new year.
+    /// Changes the year, placing the event last among the events already in its new year,
+    /// or where its timings with that year's events put it.
     func moveToYear(_ newYear: Int) {
         guard newYear != year else { return }
         year = newYear
         orderInYear = age?.nextOrder(inYear: newYear, excluding: self) ?? 0
+        YearTiming.place(self)
+    }
+
+    /// Moves the event to another age, keeping its year number.
+    func moveToAge(_ newAge: TimelineAge?) {
+        guard newAge != age else { return }
+        age = newAge
+        orderInYear = newAge?.nextOrder(inYear: year, excluding: self) ?? 0
+        YearTiming.place(self)
+    }
+
+    /// Used when a timing shorter than a year is set between this event and `anchor`. Already in
+    /// the same year, the event moves only if its place no longer fits its timings; otherwise it's
+    /// brought into `anchor`'s age and year and placed there by its timings.
+    func align(with anchor: TimelineEvent) {
+        guard !YearTiming.sharesYear(self, with: anchor) else {
+            YearTiming.correct(self)
+            return
+        }
+        moveToAge(anchor.age)
+        moveToYear(anchor.year)
     }
 }

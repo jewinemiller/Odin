@@ -51,9 +51,7 @@ struct LoreSection: View {
 
     @ViewBuilder
     private func rowMenu(_ link: EventLink) -> some View {
-        if link.crossesTimelines {
-            Button("Set Timing", systemImage: "clock") { timingLink = link }
-        }
+        Button("Set Timing", systemImage: "clock") { timingLink = link }
         Button("Unlink", systemImage: "link.badge.minus", role: .destructive) { unlink(link) }
     }
 
@@ -108,28 +106,25 @@ private struct LinkedEventRow: View {
         [other.timeline?.name ?? "", other.displayDate].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// The timing, which can be changed when the events are on different timelines.
-    @ViewBuilder
+    /// The timing; tap to set or change it.
     private var timingLine: some View {
         let timing = link.timing(seenFrom: event)
-        if link.crossesTimelines {
-            Button(action: onEditTiming) {
-                Label(timing == .unset ? "Set timing" : timing.rowDescription, systemImage: "hourglass")
-                    .font(.odinCaption)
-                    .foregroundStyle(timing == .unset ? Color.odinForest : Color.odinGold)
-            }
-            .buttonStyle(.plain)
-        } else {
-            Label(timing.rowDescription, systemImage: "hourglass")
+        return Button(action: onEditTiming) {
+            Label(timing == .unset ? "Set timing" : timing.rowDescription, systemImage: "hourglass")
                 .font(.odinCaption)
-                .foregroundStyle(Color.odinGold)
+                .foregroundStyle(timing == .unset ? Color.odinForest : Color.odinGold)
         }
+        .buttonStyle(.plain)
     }
 }
 
 // MARK: - Timing
 
-/// Sets how a linked event on another timeline lines up with this one.
+/// Sets how a linked event lines up with this one in time.
+///
+/// Across timelines, any span can be recorded. On the same timeline the years already say how far
+/// apart events are, so only spans shorter than a year are offered, and saving one moves the linked
+/// event into this event's year, placed among its events by their timings.
 private struct LinkTimingSheet: View {
     let link: EventLink
     let event: TimelineEvent
@@ -151,12 +146,23 @@ private struct LinkTimingSheet: View {
         case .after(let span): (.after, span)
         case .unset, .earlierAge, .laterAge, .earlierInYear, .laterInYear: (.unset, nil)
         }
+        let units = link.crossesTimelines ? TimeUnit.allCases : TimeUnit.withinYear
         _kind = State(initialValue: kind)
         _amount = State(initialValue: span?.amount ?? 1)
-        _unit = State(initialValue: span?.unit ?? .years)
+        _unit = State(initialValue: span.map(\.unit).flatMap { units.contains($0) ? $0 : nil } ?? units.last ?? .years)
     }
 
-    private var otherTitle: String { link.counterpart(of: event)?.displayTitle ?? "The linked event" }
+    private var other: TimelineEvent? { link.counterpart(of: event) }
+
+    private var units: [TimeUnit] { link.crossesTimelines ? TimeUnit.allCases : TimeUnit.withinYear }
+
+    /// Whether saving moves the linked event into this event's year.
+    private var movesOther: Bool {
+        guard !link.crossesTimelines, kind != .unset, let other else { return false }
+        return !YearTiming.sharesYear(other, with: event)
+    }
+
+    private var otherTitle: String { other?.displayTitle ?? "The linked event" }
 
     private var needsSpan: Bool { kind == .before || kind == .after }
 
@@ -180,11 +186,12 @@ private struct LinkTimingSheet: View {
 
     var body: some View {
         OdinFormSheet(title: "Timing", confirmTitle: "Save", canConfirm: canSave) {
-            link.setTiming(timing, seenFrom: event)
+            save()
         } content: {
-            Text("These events are on different timelines, so their dates can't be compared. Say how they line up.")
+            Text(explanation)
                 .font(.odinCaption)
                 .foregroundStyle(Color.odinInkFaded)
+                .fixedSize(horizontal: false, vertical: true)
             Picker("Timing", selection: $kind) {
                 Text("Not set").tag(EventLink.TimingKind.unset)
                 Text("Same time").tag(EventLink.TimingKind.sameTime)
@@ -197,6 +204,12 @@ private struct LinkTimingSheet: View {
                 .font(.odinBody)
                 .foregroundStyle(canSave ? Color.odinInk : Color.odinEmber)
                 .fixedSize(horizontal: false, vertical: true)
+            if movesOther {
+                Text("Saving moves \(otherTitle) to \(event.displayYear), placed among its events to match.")
+                    .font(.odinCaption)
+                    .foregroundStyle(Color.odinForest)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             unlinkButton
         }
         .presentationDetents([.medium, .large])
@@ -223,7 +236,7 @@ private struct LinkTimingSheet: View {
             .frame(width: 120)
             OdinField(label: "Unit") {
                 Picker("Unit", selection: $unit) {
-                    ForEach(TimeUnit.allCases) { unit in
+                    ForEach(units) { unit in
                         Text(unit.title).tag(unit)
                     }
                 }
@@ -232,6 +245,21 @@ private struct LinkTimingSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private var explanation: String {
+        if link.crossesTimelines {
+            return "These events are on different timelines, so their dates can't be compared. Say how they line up."
+        }
+        return "Both events are on this timeline, where years already set them apart. Timings shorter than a year place them within the same year."
+    }
+
+    /// Records the timing. On a shared timeline, also brings the linked event into this event's
+    /// year and puts it in its place there.
+    private func save() {
+        link.setTiming(timing, seenFrom: event)
+        guard !link.crossesTimelines, kind != .unset, let other else { return }
+        other.align(with: event)
     }
 
     private var unlinkButton: some View {

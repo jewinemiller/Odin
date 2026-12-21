@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Puts events that share a year into the order they happened. Each year with more than one
 /// event is a section; drag the handles to reorder within it. Years themselves are changed by
-/// editing an event.
+/// editing an event. Events timed against each other keep that order: one dragged out of step
+/// returns to where its timing puts it.
 struct ArrangeEventsSheet: View {
     let timeline: Timeline
 
@@ -39,7 +40,7 @@ struct ArrangeEventsSheet: View {
     private var list: some View {
         List {
             Section {
-                Text("Drag events into the order they happened within each year.")
+                Text("Drag events into the order they happened within each year. Events timed against each other keep the order their timing gives.")
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
                     .listRowBackground(Color.clear)
@@ -85,8 +86,10 @@ struct ArrangeEventsSheet: View {
 
     private func move(_ group: YearGroup, from source: IndexSet, to destination: Int) {
         var events = group.events
+        let moved = source.map { events[$0] }
         events.move(fromOffsets: source, toOffset: destination)
         TimelineEvent.renumber(events)
+        moved.forEach(YearTiming.correct)
     }
 }
 
@@ -114,8 +117,24 @@ private struct ArrangeRow: View {
                         .font(.odinCaption)
                         .foregroundStyle(Color.odinInkFaded)
                 }
+                if let timingNote {
+                    Label(timingNote, systemImage: "hourglass")
+                        .font(.odinCaption)
+                        .foregroundStyle(Color.odinGold)
+                }
             }
         }
         .padding(.vertical, 2)
+    }
+
+    /// The first timing that ties this event to another in its year, e.g. "3 days after The Fall of Eld".
+    private var timingNote: String? {
+        for link in event.links {
+            guard let other = link.counterpart(of: event), YearTiming.sharesYear(event, with: other) else { continue }
+            let timing = link.storedTiming(seenFrom: other)
+            guard timing.signedHours != nil else { continue }
+            return "\(timing.description) \(other.displayTitle)"
+        }
+        return nil
     }
 }

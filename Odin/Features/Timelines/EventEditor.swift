@@ -117,9 +117,7 @@ struct EventEditorForm: View {
         Binding(
             get: { event.age },
             set: { newAge in
-                guard newAge != event.age else { return }
-                event.age = newAge
-                event.orderInYear = newAge?.nextOrder(inYear: event.year, excluding: event) ?? 0
+                event.moveToAge(newAge)
             }
         )
     }
