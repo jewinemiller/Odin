@@ -71,7 +71,8 @@ enum EntityKind: String, CaseIterable, Identifiable {
 
     /// What deleting one also removes, for the confirmation.
     var deleteNote: String {
-        hasRelationships ? "Its relationships are removed too." : "This can't be undone."
+        let dates = "Its important dates stay on their timelines."
+        return hasRelationships ? "Its relationships are removed too. \(dates)" : dates
     }
 
     var descriptionPrompt: String {
@@ -111,6 +112,11 @@ final class Entity {
     var outgoingTies: [Tie]? = []
     @Relationship(deleteRule: .cascade, inverse: \Tie.target)
     var incomingTies: [Tie]? = []
+
+    /// Timeline events that are important dates of this entity. Deleting the entity leaves them on
+    /// their timelines. Use `sortedDates`.
+    @Relationship(deleteRule: .nullify, inverse: \TimelineEvent.subject)
+    var importantDates: [TimelineEvent]? = []
 
     init(kind: EntityKind, name: String = "") {
         self.kindRaw = kind.rawValue

@@ -140,12 +140,29 @@ private struct EventReadView: View {
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
             }
+            if let subject = event.subject { subjectLink(subject) }
             OrnamentDivider().padding(.vertical, 6)
             account
             LoreSection(event: event) { onOpen(.event($0)) }
                 .padding(.top, 18)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Back to the character, group, faction or location this is an important date of.
+    private func subjectLink(_ subject: Entity) -> some View {
+        Button { onOpen(.entity(subject)) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: subject.kind.systemImage)
+                Text("An important date of \(subject.displayName)")
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+            }
+            .font(.odinCaption)
+            .foregroundStyle(Color.odinForest)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
     }
 
     /// e.g. "The Reckoning of the March · The Third Age".

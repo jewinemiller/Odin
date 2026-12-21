@@ -81,8 +81,8 @@ struct EntityScreen: View {
 // MARK: - Reading
 
 /// View mode: header, the basic facts at a glance (locations link to their pages), the
-/// description with its mentions as links, then relationships, nesting, and for a location who
-/// names it.
+/// description with its mentions as links, then important dates, nesting, relationships, and for
+/// a location who names it.
 private struct EntityReadView: View {
     let entity: Entity
     let layout: LayoutClass
@@ -111,6 +111,7 @@ private struct EntityReadView: View {
         } article: {
             description
         } related: {
+            ImportantDatesPanel(entity: entity)
             EntityTiesPanel(entity: entity)
             if entity.kind == .location && !entity.namedHereBy.isEmpty { NamedHerePanel(location: entity) }
         }
