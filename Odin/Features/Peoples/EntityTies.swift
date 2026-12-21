@@ -1,81 +1,124 @@
 import SwiftData
 import SwiftUI
 
-/// An entity's relationships, one panel per family of tie (Family, Bonds, Allegiance, Diplomacy,
-/// Associations), with a button to add more. Usable while reading the page.
+/// An entity's links, managed while reading: for groups and factions, what they are part of and
+/// what they include; then relationships in the user's own words.
 struct EntityTiesPanel: View {
     let entity: Entity
 
     @Environment(\.modelContext) private var context
-    @State private var isAdding = false
+    @State private var isAddingRelationship = false
+    @State private var isPlacing = false
     @State private var editingTie: Tie?
 
     var body: some View {
         VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) {
-            let ties = entity.ties.filter { $0.counterpart(of: entity) != nil }
-            if ties.isEmpty {
-                OdinPanel(title: "Relationships") {
-                    Text("No relationships yet. Tie this \(entity.kind.title.lowercased()) to kin, allies, rivals, groups or factions.")
-                        .font(.odinCaption)
-                        .foregroundStyle(Color.odinInkFaded)
-                }
-            }
-            ForEach(TieCategory.allCases, id: \.self) { category in
-                let inCategory = ties.filter { $0.kind.category == category }
-                if !inCategory.isEmpty { panel(category, ties: inCategory) }
-            }
-            Button("Add a Relationship") { isAdding = true }
-                .buttonStyle(.odinSecondary)
+            if entity.kind != .character { nesting }
+            relationships
         }
-        .sheet(isPresented: $isAdding) { AddTieSheet(entity: entity) }
+        .sheet(isPresented: $isAddingRelationship) { AddRelationshipSheet(entity: entity) }
+        .sheet(isPresented: $isPlacing) { PlaceWithinSheet(entity: entity) }
         .sheet(item: $editingTie) { tie in
             if let other = tie.counterpart(of: entity) {
-                NavigationStack { TieForm(entity: entity, other: other, existing: tie) }
+                NavigationStack { RelationshipForm(entity: entity, other: .existing(other), existing: tie) }
             }
         }
     }
 
-    /// A category's ties, gathered under how each reads from this entity ("Child of", "Members").
-    private func panel(_ category: TieCategory, ties: [Tie]) -> some View {
-        let roles = TieRole.ordered(ties.map { $0.role(seenFrom: entity) })
-        return OdinPanel(title: category.rawValue) {
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(roles) { role in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(role.heading)
-                            .odinEngraved(.odinSmallLabel, tracking: 1.5)
-                            .foregroundStyle(Color.odinGold)
-                        ForEach(ties.filter { $0.role(seenFrom: entity) == role }) { tie in
-                            if let other = tie.counterpart(of: entity) {
-                                NavigationLink(value: EntityRoute(entity: other)) { TieRow(tie: tie, other: other) }
-                                    .buttonStyle(.plain)
-                                    .contextMenu {
-                                        Button("Edit Relationship", systemImage: "pencil") { editingTie = tie }
-                                        Button("Remove Relationship", systemImage: "trash", role: .destructive) {
-                                            context.delete(tie)
-                                        }
-                                    }
-                            }
+    // MARK: Relationships
+
+    private var relationships: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OdinPanel(title: "Relationships") {
+                let ties = entity.relationships
+                if ties.isEmpty {
+                    emptyNote("No relationships yet.")
+                }
+                ForEach(ties) { tie in
+                    if let other = tie.counterpart(of: entity) {
+                        link(to: other, subtitle: relationshipSubtitle(tie, other: other)) {
+                            Button("Edit Relationship", systemImage: "pencil") { editingTie = tie }
+                            Button("Remove Relationship", systemImage: "trash", role: .destructive) { context.delete(tie) }
                         }
                     }
                 }
             }
+            Button("Add a Relationship") { isAddingRelationship = true }
+                .buttonStyle(.odinSecondary)
         }
+    }
+
+    /// "Father · Human": what the other is to this entity, in gold, then what the other is.
+    private func relationshipSubtitle(_ tie: Tie, other: Entity) -> Text {
+        let label = tie.label(seenFrom: entity).trimmed
+        guard !label.isEmpty else { return Text(other.descriptor) }
+        return Text("\(Text(label).foregroundStyle(Color.odinGold)) · \(other.descriptor)")
+    }
+
+    // MARK: Nesting
+
+    private var nesting: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            OdinPanel(title: "Part Of") {
+                let containers = entity.containers
+                let parts = entity.parts
+                if containers.isEmpty && parts.isEmpty {
+                    emptyNote("Not part of any group or faction yet.")
+                }
+                ForEach(containers) { container in
+                    link(to: container, subtitle: Text(container.descriptor)) {
+                        Button("Remove from \(container.displayName)", systemImage: "trash", role: .destructive) {
+                            if let tie = entity.nestingTie(within: container) { context.delete(tie) }
+                        }
+                    }
+                }
+                if !parts.isEmpty {
+                    Text("Includes")
+                        .odinEngraved(.odinSmallLabel, tracking: 1.5)
+                        .foregroundStyle(Color.odinGold)
+                        .padding(.top, containers.isEmpty ? 0 : 6)
+                }
+                ForEach(parts) { part in
+                    link(to: part, subtitle: Text(part.descriptor)) {
+                        Button("Remove \(part.displayName)", systemImage: "trash", role: .destructive) {
+                            if let tie = part.nestingTie(within: entity) { context.delete(tie) }
+                        }
+                    }
+                }
+            }
+            Button("Place Within…") { isPlacing = true }
+                .buttonStyle(.odinSecondary)
+        }
+    }
+
+    // MARK: Rows
+
+    private func link<Menu: View>(to other: Entity, subtitle: Text, @ViewBuilder menu: () -> Menu) -> some View {
+        NavigationLink(value: EntityRoute(entity: other)) { EntityRow(entity: other, subtitle: subtitle) }
+            .buttonStyle(.plain)
+            .contextMenu { menu() }
+    }
+
+    private func emptyNote(_ text: String) -> some View {
+        Text(text)
+            .font(.odinCaption)
+            .foregroundStyle(Color.odinInkFaded)
     }
 }
 
-private struct TieRow: View {
-    let tie: Tie
-    let other: Entity
+/// An entity in a list: monogram, name, a line about it, and a chevron.
+private struct EntityRow: View {
+    let entity: Entity
+    let subtitle: Text
 
     var body: some View {
         HStack(spacing: 12) {
-            OdinMonogram(name: other.displayName, size: 34)
+            OdinMonogram(name: entity.displayName, size: 34)
             VStack(alignment: .leading, spacing: 1) {
-                Text(other.displayName)
+                Text(entity.displayName)
                     .font(.odinHeadline)
                     .foregroundStyle(Color.odinInk)
-                Text(subtitle)
+                subtitle
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
             }
@@ -87,99 +130,94 @@ private struct TieRow: View {
         }
         .contentShape(.rect)
     }
-
-    /// The tie's note if it has one, else what the other entity is; plus what it is part of, so
-    /// nesting reads at a glance ("Duchy · within the Kingdom of Arn").
-    private var subtitle: String {
-        var parts = [tie.note.trimmed.isEmpty ? other.descriptor : tie.note]
-        let containers = other.containers.map(\.displayName)
-        if !containers.isEmpty { parts.append("within " + containers.joined(separator: ", ")) }
-        return parts.joined(separator: " · ")
-    }
 }
 
-extension TieRole {
-    /// What a list of ties in this role is headed: the phrase, except "Members" for a group's members.
-    var heading: String {
-        kind == .memberOf && !isForward ? "Members" : phrase
+// MARK: - Choosing an entity
+
+/// Someone already in the world, or someone new to create by name once the choice is saved (so
+/// backing out creates no one).
+enum EntityChoice: Hashable {
+    case existing(Entity)
+    case new(EntityKind, String)
+
+    var displayName: String {
+        switch self {
+        case .existing(let entity): entity.displayName
+        case .new(_, let name): name
+        }
     }
 
-    /// The distinct roles, in the order the kinds are declared.
-    static func ordered(_ roles: [TieRole]) -> [TieRole] {
-        let unique = Array(Set(roles))
-        return unique.sorted { lhs, rhs in
-            let left = TieKind.allCases.firstIndex(of: lhs.kind) ?? 0
-            let right = TieKind.allCases.firstIndex(of: rhs.kind) ?? 0
-            return (left, lhs.isForward ? 0 : 1) < (right, rhs.isForward ? 0 : 1)
+    /// The chosen entity, created in `world` if it's new.
+    func resolve(in world: World?, context: ModelContext) -> Entity {
+        switch self {
+        case .existing(let entity):
+            return entity
+        case .new(let kind, let name):
+            let entity = Entity(kind: kind, name: name)
+            context.insert(entity)
+            entity.world = world
+            return entity
         }
     }
 }
 
-// MARK: - Adding
+/// Search the world for an entity of the given kinds, or name a new one.
+private struct EntityPicker: View {
+    let world: World?
+    let kinds: [EntityKind]
+    let isAllowed: (Entity) -> Bool
+    let emptyMessage: String
+    let onPick: (EntityChoice) -> Void
 
-/// Picks who or what to tie to (anyone in the world, or someone new), then how they are tied.
-private struct AddTieSheet: View {
-    let entity: Entity
-
-    @Environment(\.modelContext) private var context
-    @Environment(\.dismiss) private var dismiss
-    @State private var path: [Entity] = []
     @State private var query = ""
     @State private var filter: EntityKind?
 
     private var candidates: [Entity] {
         let search = query.trimmed.lowercased()
-        return (entity.world?.entities ?? [])
+        return (world?.entities ?? [])
             .filter { other in
-                other != entity
+                kinds.contains(other.kind)
                     && (filter == nil || other.kind == filter)
                     && (search.isEmpty || other.displayName.lowercased().contains(search) || other.leadDetail.lowercased().contains(search))
+                    && isAllowed(other)
             }
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    OdinField(label: "Search") {
-                        TextField("Name", text: $query)
-                            .odinTextInput()
-                    }
-                    Picker("Kind", selection: $filter) {
-                        Text("All").tag(EntityKind?.none)
-                        ForEach(EntityKind.allCases) { Text($0.pluralTitle).tag(Optional($0)) }
-                    }
-                    .pickerStyle(.segmented)
-                    createButtons
-                    results
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                OdinField(label: "Search") {
+                    TextField("Name", text: $query)
+                        .odinTextInput()
                 }
-                .padding(OdinMetrics.screenPadding)
-                .odinReadableWidth(560)
+                if kinds.count > 1 { kindFilter }
+                createButtons
+                results
             }
-            .odinBackground()
-            .navigationTitle("Add a Relationship")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .navigationDestination(for: Entity.self) { other in
-                TieForm(entity: entity, other: other, existing: nil) { dismiss() }
-            }
+            .padding(OdinMetrics.screenPadding)
+            .odinReadableWidth(560)
         }
+        .odinBackground()
     }
 
-    /// Offers to create the searched-for name as a new entity, for each kind in the filter.
+    private var kindFilter: some View {
+        Picker("Kind", selection: $filter) {
+            Text("All").tag(EntityKind?.none)
+            ForEach(kinds) { Text($0.pluralTitle).tag(Optional($0)) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    /// Offers the searched-for name as someone new, for each kind in the filter.
     @ViewBuilder
     private var createButtons: some View {
         let name = query.trimmed
         let exists = candidates.contains { $0.displayName.lowercased() == name.lowercased() }
         if !name.isEmpty && !exists {
             FlowLayout(spacing: 8) {
-                ForEach(filter.map { [$0] } ?? EntityKind.allCases) { kind in
-                    Button { create(kind, named: name) } label: {
+                ForEach(filter.map { [$0] } ?? kinds) { kind in
+                    Button { onPick(.new(kind, name)) } label: {
                         OdinChip(text: "New \(kind.title.lowercased()): \(name)", systemImage: "plus", isAddButton: true)
                     }
                     .buttonStyle(.plain)
@@ -192,89 +230,91 @@ private struct AddTieSheet: View {
     private var results: some View {
         let others = candidates
         if others.isEmpty && query.trimmed.isEmpty {
-            Text("No one else here yet. Type a name to create someone new.")
+            Text(emptyMessage)
                 .font(.odinCaption)
                 .foregroundStyle(Color.odinInkFaded)
         }
         VStack(spacing: 0) {
             ForEach(others) { other in
-                Button { path.append(other) } label: {
-                    HStack(spacing: 12) {
-                        OdinMonogram(name: other.displayName, size: 34)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(other.displayName)
-                                .font(.odinHeadline)
-                                .foregroundStyle(Color.odinInk)
-                            Text("\(other.kind.title) · \(other.descriptor)")
-                                .font(.odinCaption)
-                                .foregroundStyle(Color.odinInkFaded)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.odinInkGhost)
-                    }
-                    .padding(.vertical, 10)
-                    .contentShape(.rect)
+                Button { onPick(.existing(other)) } label: {
+                    EntityRow(entity: other, subtitle: Text("\(other.kind.title) · \(other.descriptor)"))
+                        .padding(.vertical, 10)
                 }
                 .buttonStyle(.plain)
                 OdinHairline()
             }
         }
     }
+}
 
-    private func create(_ kind: EntityKind, named name: String) {
-        let other = Entity(kind: kind, name: name)
-        context.insert(other)
-        other.world = entity.world
-        path.append(other)
+// MARK: - Adding a relationship
+
+/// Picks who or what to relate to (anyone in the world, or someone new), then how.
+private struct AddRelationshipSheet: View {
+    let entity: Entity
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var path: [EntityChoice] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            EntityPicker(
+                world: entity.world,
+                kinds: EntityKind.allCases,
+                isAllowed: { $0 != entity },
+                emptyMessage: "No one else here yet. Type a name to create someone new.",
+                onPick: { path.append($0) }
+            )
+            .navigationTitle("Add a Relationship")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .navigationDestination(for: EntityChoice.self) { other in
+                RelationshipForm(entity: entity, other: other, existing: nil) { dismiss() }
+            }
+        }
     }
 }
 
-// MARK: - Choosing the tie
-
-/// Chooses how `entity` is tied to `other` (only the kinds that fit the two), with a note.
-/// Edits `existing` when given, else adds a new tie.
-private struct TieForm: View {
+/// Says in the user's own words what `other` is to `entity`, and what `entity` is to `other`
+/// (empty when the same). Edits `existing` when given, else adds a new relationship.
+private struct RelationshipForm: View {
     let entity: Entity
-    let other: Entity
+    let other: EntityChoice
     let existing: Tie?
     var onFinish: (() -> Void)? = nil
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @State private var role: TieRole?
-    @State private var note: String
+    @State private var otherIs: String
+    @State private var entityIs: String
 
-    init(entity: Entity, other: Entity, existing: Tie?, onFinish: (() -> Void)? = nil) {
+    init(entity: Entity, other: EntityChoice, existing: Tie?, onFinish: (() -> Void)? = nil) {
         self.entity = entity
         self.other = other
         self.existing = existing
         self.onFinish = onFinish
-        _role = State(initialValue: existing?.role(seenFrom: entity))
-        _note = State(initialValue: existing?.note ?? "")
-    }
-
-    private var options: [TieRole] {
-        TieRole.options(from: entity.kind, to: other.kind).filter {
-            $0 == existing?.role(seenFrom: entity) || entity.canTie(to: other, as: $0, replacing: existing)
+        let forward = existing?.label(seenFrom: entity) ?? ""
+        var reverse = ""
+        if let existing, case .existing(let otherEntity) = other {
+            reverse = existing.label(seenFrom: otherEntity)
         }
+        _otherIs = State(initialValue: forward)
+        _entityIs = State(initialValue: reverse == forward ? "" : reverse)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text(sentence)
-                    .font(.odinBody)
-                    .foregroundStyle(Color.odinInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(TieCategory.allCases, id: \.self) { category in
-                    let inCategory = options.filter { $0.kind.category == category }
-                    if !inCategory.isEmpty { optionGroup(category, roles: inCategory) }
+                OdinField(label: "\(other.displayName) is \(entity.displayName)'s…") {
+                    TextField("Father, sworn enemy, liege, rival…", text: $otherIs)
+                        .odinTextInput()
                 }
-                OdinField(label: "Note") {
-                    TextField(notePrompt, text: $note, axis: .vertical)
-                        .lineLimit(1...4)
+                OdinField(label: "\(entity.displayName) is \(other.displayName)'s…") {
+                    TextField("Daughter, vassal… or leave empty if the same", text: $entityIs)
                         .odinTextInput()
                 }
             }
@@ -292,57 +332,53 @@ private struct TieForm: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(existing == nil ? "Add" : "Save", action: save)
-                    .disabled(role == nil)
+                    .disabled(otherIs.trimmed.isEmpty)
             }
         }
     }
 
-    /// e.g. "Aragorn · Child of · Arathorn".
-    private var sentence: String {
-        guard let role else { return "How is \(entity.displayName) tied to \(other.displayName)?" }
-        return "\(entity.displayName) · \(role.phrase) · \(other.displayName)"
-    }
-
-    private var notePrompt: String {
-        switch role?.kind.category {
-        case .family: "Second cousin, adopted, estranged…"
-        case .allegiance: "Captain, founder, since 1066 CE…"
-        case .diplomacy: "Since the Treaty of Vel, uneasy…"
-        default: "A detail of how they're tied"
+    private func save() {
+        let otherEntity = other.resolve(in: entity.world, context: context)
+        if let existing {
+            existing.describe(from: entity, to: otherEntity, otherIs: otherIs, entityIs: entityIs)
+        } else {
+            entity.relate(to: otherEntity, otherIs: otherIs, selfIs: entityIs, in: context)
         }
+        if let onFinish { onFinish() } else { dismiss() }
     }
+}
 
-    private func optionGroup(_ category: TieCategory, roles: [TieRole]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(category.rawValue)
-                .odinEngraved(.odinSmallLabel, tracking: 1.5)
-                .foregroundStyle(Color.odinInkFaded)
-            FlowLayout(spacing: 8) {
-                ForEach(roles) { option in
-                    Button { role = option } label: { optionChip(option) }
-                        .buttonStyle(.plain)
+// MARK: - Nesting
+
+/// Places a group or faction within another (or within a new one).
+private struct PlaceWithinSheet: View {
+    let entity: Entity
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            EntityPicker(
+                world: entity.world,
+                kinds: [.group, .faction],
+                isAllowed: { entity.canNest(within: $0) },
+                emptyMessage: "Nothing to place \(entity.displayName) within yet. Type a name to create it.",
+                onPick: place
+            )
+            .navigationTitle("Place Within")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
     }
 
-    private func optionChip(_ option: TieRole) -> some View {
-        let isChosen = option == role
-        return Text(option.phrase)
-            .font(.odinChip)
-            .foregroundStyle(isChosen ? Color.odinVellum : Color.odinForest)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(isChosen ? Color.odinForest : Color.odinVellum, in: .capsule)
-            .overlay(Capsule().strokeBorder(Color.odinGold.opacity(isChosen ? 0.9 : 0.5), lineWidth: 0.75))
-    }
-
-    private func save() {
-        guard let role else { return }
-        let tie = existing ?? Tie(kind: role.kind)
-        if existing == nil { context.insert(tie) }
-        entity.attach(tie, to: other, as: role)
-        tie.note = note.trimmed
-        if let onFinish { onFinish() } else { dismiss() }
+    private func place(_ choice: EntityChoice) {
+        let container = choice.resolve(in: entity.world, context: context)
+        entity.nest(within: container, in: context)
+        dismiss()
     }
 }

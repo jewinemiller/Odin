@@ -1,232 +1,140 @@
 import Foundation
 import SwiftData
 
-/// A relationship between two entities: kin, lovers, enemies, membership, a faction being part of
-/// another, an alliance, a war. Ties run from `source` to `target` ("source is parent of target");
-/// symmetric kinds read the same from both ends.
+/// A link between two entities. Usually a relationship in the user's own words: what each is to
+/// the other ("Father" and "Daughter", or "Sworn enemy" both ways). When `isNesting`, it says
+/// instead that the source is part of the target (a duchy within a kingdom), which builds the
+/// faction outline.
 @Model
 final class Tie {
     var id: UUID = UUID()
     var createdAt: Date = Date()
     var source: Entity?
     var target: Entity?
-    /// `TieKind` raw value.
-    var kindRaw: String = TieKind.associatedWith.rawValue
-    /// A detail of the tie: a role ("Captain"), a degree ("second cousin"), a time ("since the Long Winter").
+    /// What the target is to the source: "Father", "Liege", "Sworn enemy".
+    var label: String = ""
+    /// What the source is to the target: "Daughter", "Vassal". Empty when it's the same as `label`.
+    var reverseLabel: String = ""
+    /// True when the source is part of the target, rather than related to it.
+    var isNesting: Bool = false
+    /// Legacy: the fixed kind of tie from the first version. `convertRetiredKind` turns it into
+    /// labels or nesting.
+    var kindRaw: String = ""
+    /// Legacy: a detail of the tie. `convertRetiredKind` folds it into the labels.
     var note: String = ""
 
-    init(kind: TieKind, note: String = "") {
-        self.kindRaw = kind.rawValue
-        self.note = note
-    }
-
-    var kind: TieKind {
-        get { TieKind(rawValue: kindRaw) ?? .associatedWith }
-        set { kindRaw = newValue.rawValue }
-    }
+    init() {}
 
     /// The other end of the tie, seen from `entity`.
     func counterpart(of entity: Entity) -> Entity? {
         source == entity ? target : source
     }
 
-    /// How the tie reads from `entity`'s side.
-    func role(seenFrom entity: Entity) -> TieRole {
-        TieRole(kind: kind, isForward: kind.isSymmetric || source == entity)
-    }
-}
-
-/// The families of tie, which order the relationship panels.
-enum TieCategory: String, CaseIterable {
-    case family = "Family"
-    case bonds = "Bonds"
-    case allegiance = "Allegiance"
-    case diplomacy = "Diplomacy"
-    case other = "Associations"
-}
-
-enum TieKind: String, CaseIterable {
-    // Family
-    case parentOf, siblingOf, spouseOf, kinOf
-    // Bonds
-    case loverOf, friendOf, mentorOf, rivalOf
-    // Allegiance
-    case memberOf, leaderOf, partOf, serves
-    // Diplomacy
-    case alliedWith, enemyOf, atWarWith, atPeaceWith, tradesWith, vassalOf
-    // Other
-    case associatedWith
-
-    var category: TieCategory {
-        switch self {
-        case .parentOf, .siblingOf, .spouseOf, .kinOf: .family
-        case .loverOf, .friendOf, .mentorOf, .rivalOf: .bonds
-        case .memberOf, .leaderOf, .partOf, .serves: .allegiance
-        case .alliedWith, .enemyOf, .atWarWith, .atPeaceWith, .tradesWith, .vassalOf: .diplomacy
-        case .associatedWith: .other
-        }
+    /// What the other end is to `entity`, as written: "Father" on the child's page.
+    func label(seenFrom entity: Entity) -> String {
+        if source == entity { return label }
+        return reverseLabel.trimmed.isEmpty ? label : reverseLabel
     }
 
-    var isSymmetric: Bool {
-        switch self {
-        case .parentOf, .mentorOf, .memberOf, .leaderOf, .partOf, .serves, .vassalOf: false
-        default: true
-        }
-    }
-
-    /// How the tie reads from its source: "Parent of".
-    var forwardPhrase: String {
-        switch self {
-        case .parentOf: "Parent of"
-        case .siblingOf: "Sibling of"
-        case .spouseOf: "Spouse of"
-        case .kinOf: "Kin of"
-        case .loverOf: "Lover of"
-        case .friendOf: "Friend of"
-        case .mentorOf: "Mentor of"
-        case .rivalOf: "Rival of"
-        case .memberOf: "Member of"
-        case .leaderOf: "Leads"
-        case .partOf: "Part of"
-        case .serves: "Serves"
-        case .alliedWith: "Allied with"
-        case .enemyOf: "Enemy of"
-        case .atWarWith: "At war with"
-        case .atPeaceWith: "At peace with"
-        case .tradesWith: "Trades with"
-        case .vassalOf: "Vassal of"
-        case .associatedWith: "Associated with"
-        }
-    }
-
-    /// How the tie reads from its target: "Child of".
-    var reversePhrase: String {
-        switch self {
-        case .parentOf: "Child of"
-        case .mentorOf: "Student of"
-        case .memberOf: "Has as member"
-        case .leaderOf: "Led by"
-        case .partOf: "Includes"
-        case .serves: "Served by"
-        case .vassalOf: "Overlord of"
-        default: forwardPhrase
-        }
-    }
-
-    /// Which kinds of entity may stand at the source and at the target.
-    private var allowedEnds: (source: Set<EntityKind>, target: Set<EntityKind>) {
-        let anyone = Set(EntityKind.allCases)
-        let people: Set<EntityKind> = [.character]
-        let bodies: Set<EntityKind> = [.group, .faction]
-        switch self {
-        case .parentOf, .siblingOf, .spouseOf, .kinOf, .loverOf, .friendOf, .mentorOf:
-            return (people, people)
-        case .memberOf:
-            return ([.character, .group], bodies)
-        case .leaderOf:
-            return (anyone, bodies)
-        case .partOf:
-            return (bodies, bodies)
-        case .serves:
-            return ([.character, .group], anyone)
-        case .vassalOf:
-            return ([.character, .faction], [.character, .faction])
-        case .rivalOf, .alliedWith, .enemyOf, .associatedWith:
-            return (anyone, anyone)
-        case .atWarWith, .atPeaceWith, .tradesWith:
-            return ([.group, .faction, .character], [.group, .faction])
-        }
-    }
-
-    func allows(source: EntityKind, target: EntityKind) -> Bool {
-        let ends = allowedEnds
-        if ends.source.contains(source) && ends.target.contains(target) { return true }
-        return isSymmetric && ends.source.contains(target) && ends.target.contains(source)
-    }
-
-    /// For ties that rank one end above the other, which end is higher. Such ties may not loop
-    /// (a kingdom can't be part of its own duchy, nor anyone their own ancestor).
-    var higherEnd: KeyPath<Tie, Entity?>? {
-        switch self {
-        case .parentOf, .mentorOf: \.source
-        case .partOf, .vassalOf, .memberOf, .serves: \.target
-        default: nil
-        }
-    }
-}
-
-/// A tie kind as seen from one end: the phrase that end reads, and which end it is.
-struct TieRole: Hashable, Identifiable {
-    let kind: TieKind
-    /// True when the entity viewing it is the tie's source (always true for symmetric kinds).
-    let isForward: Bool
-
-    var id: String { "\(kind.rawValue)-\(isForward)" }
-
-    var phrase: String { isForward ? kind.forwardPhrase : kind.reversePhrase }
-
-    /// Every way `entity` could be tied to `other`, in panel order.
-    static func options(from entity: EntityKind, to other: EntityKind) -> [TieRole] {
-        TieKind.allCases.flatMap { kind -> [TieRole] in
-            if kind.isSymmetric {
-                return kind.allows(source: entity, target: other) ? [TieRole(kind: kind, isForward: true)] : []
-            }
-            var roles: [TieRole] = []
-            if kind.allows(source: entity, target: other) { roles.append(TieRole(kind: kind, isForward: true)) }
-            if kind.allows(source: other, target: entity) { roles.append(TieRole(kind: kind, isForward: false)) }
-            return roles
-        }
+    /// Rewrites the relationship from `entity`'s side: `other` is `entity`'s `otherIs`, and
+    /// `entity` is `other`'s `entityIs` (empty when it's the same).
+    func describe(from entity: Entity, to other: Entity, otherIs: String, entityIs: String) {
+        source = entity
+        target = other
+        label = otherIs.trimmed
+        let reverse = entityIs.trimmed
+        reverseLabel = reverse.caseInsensitiveCompare(label) == .orderedSame ? "" : reverse
     }
 }
 
 extension Entity {
-    /// Whether tying this entity to `other` in `role` is allowed: not to itself, not twice, and not
-    /// in a loop of a ranked tie.
-    func canTie(to other: Entity, as role: TieRole, replacing existing: Tie? = nil) -> Bool {
-        guard other != self else { return false }
-        let duplicate = ties.contains { tie in
-            tie != existing && tie.counterpart(of: self) == other && tie.role(seenFrom: self) == role
-        }
-        guard !duplicate else { return false }
-        guard role.kind.higherEnd != nil else { return true }
-        let (higher, lower) = ends(of: role, with: other).higherAndLower
-        return !lower.isAbove(higher, through: role.kind, ignoring: existing)
+    /// Relationships this entity is part of (not nesting), oldest first.
+    var relationships: [Tie] {
+        ties.filter { !$0.isNesting && $0.counterpart(of: self) != nil }
     }
 
-    /// Ties this entity to `other` in `role`. The tie must be inserted into the context first.
-    func attach(_ tie: Tie, to other: Entity, as role: TieRole) {
-        tie.kind = role.kind
-        let ends = ends(of: role, with: other)
-        tie.source = ends.source
-        tie.target = ends.target
+    /// Relates this entity to `other` in the user's words.
+    func relate(to other: Entity, otherIs: String, selfIs: String, in context: ModelContext) {
+        let tie = Tie()
+        context.insert(tie)
+        tie.describe(from: self, to: other, otherIs: otherIs, entityIs: selfIs)
     }
 
-    private func ends(of role: TieRole, with other: Entity) -> TieEnds {
-        role.isForward ? TieEnds(kind: role.kind, source: self, target: other) : TieEnds(kind: role.kind, source: other, target: self)
+    // MARK: Nesting
+
+    /// Groups and factions this one is directly part of.
+    var containers: [Entity] {
+        (outgoingTies ?? []).filter(\.isNesting).compactMap(\.target)
     }
 
-    /// Whether this entity ranks above `entity` through ties of `kind`, directly or by steps.
-    fileprivate func isAbove(_ entity: Entity, through kind: TieKind, ignoring skipped: Tie?) -> Bool {
+    /// Groups and factions directly part of this one.
+    var parts: [Entity] {
+        (incomingTies ?? []).filter(\.isNesting).compactMap(\.source)
+    }
+
+    /// The tie that puts this entity directly within `container`, if any.
+    func nestingTie(within container: Entity) -> Tie? {
+        (outgoingTies ?? []).first { $0.isNesting && $0.target == container }
+    }
+
+    /// Whether this entity is part of `other`, directly or by steps.
+    func isWithin(_ other: Entity) -> Bool {
         var visited: Set<UUID> = []
-        var frontier = [entity]
+        var frontier = containers
         while let current = frontier.popLast() {
+            if current == other { return true }
             guard visited.insert(current.id).inserted else { continue }
-            for tie in current.ties where tie.kind == kind && tie != skipped {
-                guard let higher = kind.higherEnd.flatMap({ tie[keyPath: $0] }), higher != current else { continue }
-                if higher == self { return true }
-                frontier.append(higher)
-            }
+            frontier.append(contentsOf: current.containers)
         }
         return false
     }
+
+    /// Whether this entity can be placed within `container`: both are groups or factions, it isn't
+    /// there already, and it wouldn't make a loop (a kingdom inside its own duchy).
+    func canNest(within container: Entity) -> Bool {
+        container != self && kind != .character && container.kind != .character
+            && nestingTie(within: container) == nil && !container.isWithin(self)
+    }
+
+    func nest(within container: Entity, in context: ModelContext) {
+        let tie = Tie()
+        context.insert(tie)
+        tie.isNesting = true
+        tie.source = self
+        tie.target = container
+    }
 }
 
-private struct TieEnds {
-    let kind: TieKind
-    let source: Entity
-    let target: Entity
+// MARK: - Retired kinds
 
-    var higherAndLower: (higher: Entity, lower: Entity) {
-        kind.higherEnd == \Tie.source ? (source, target) : (target, source)
+extension Tie {
+    /// The first version's fixed kinds, as labels: (what the target is to the source, what the
+    /// source is to the target, empty when the same). `partOf` became nesting instead.
+    private static let retiredKinds: [String: (label: String, reverse: String)] = [
+        "parentOf": ("Child", "Parent"), "siblingOf": ("Sibling", ""), "spouseOf": ("Spouse", ""),
+        "kinOf": ("Kin", ""), "loverOf": ("Lover", ""), "friendOf": ("Friend", ""),
+        "mentorOf": ("Student", "Mentor"), "rivalOf": ("Rival", ""), "memberOf": ("Member of", "Member"),
+        "leaderOf": ("Leads", "Leader"), "serves": ("Serves", "Servant"), "alliedWith": ("Ally", ""),
+        "enemyOf": ("Enemy", ""), "atWarWith": ("At war", ""), "atPeaceWith": ("At peace", ""),
+        "tradesWith": ("Trading partner", ""), "vassalOf": ("Overlord", "Vassal"),
+        "associatedWith": ("Associate", ""),
+    ]
+
+    /// Turns a tie made with a fixed kind into nesting, or into labels with any note added in
+    /// brackets. Does nothing once converted.
+    func convertRetiredKind() {
+        guard !kindRaw.isEmpty else { return }
+        defer {
+            kindRaw = ""
+            note = ""
+        }
+        if kindRaw == "partOf" {
+            isNesting = true
+            return
+        }
+        let names = Self.retiredKinds[kindRaw] ?? ("Associate", "")
+        let detail = note.trimmed.isEmpty ? "" : " (\(note.trimmed))"
+        label = names.label + detail
+        reverseLabel = names.reverse.isEmpty ? "" : names.reverse + detail
     }
 }
