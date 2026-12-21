@@ -1,0 +1,123 @@
+import SwiftData
+import SwiftUI
+
+/// The events (`!`) or locations (`#`) a mention being typed could mean, in a strip resting on the
+/// keyboard; tapping one completes the mention. Put it in a `.safeAreaInset(edge: .bottom)` of
+/// the page's scroll view, watching one text field's text and cursor.
+struct MentionSuggestions: View {
+    @Binding var text: String
+    @Binding var selection: TextSelection?
+    let world: World?
+    /// What is being edited, so it isn't offered as a mention of itself.
+    var excluding: MentionTarget? = nil
+
+    private var token: References.Token? {
+        guard let selection, case .selection(let range) = selection.indices, range.isEmpty else { return nil }
+        return References.activeToken(in: text, at: range.lowerBound)
+    }
+
+    var body: some View {
+        if let token, let world {
+            SuggestionBar(message: emptyMessage(for: token), suggestions: suggestions(for: token, in: world)) {
+                complete(token, with: $0)
+            }
+        }
+    }
+
+    private func suggestions(for token: References.Token, in world: World) -> [Suggestion] {
+        switch token.kind {
+        case .event:
+            var excludedEvent: TimelineEvent?
+            if case .event(let event) = excluding { excludedEvent = event }
+            return EventReferences.matches(for: token.query, in: world, excluding: excludedEvent).map { event in
+                let detail = [event.timeline?.name, event.displayYear].compactMap { $0 }.joined(separator: " · ")
+                return Suggestion(id: event.persistentModelID, name: event.referenceName, title: event.displayTitle, detail: detail)
+            }
+        case .location:
+            var excludedLocation: Entity?
+            if case .location(let location) = excluding { excludedLocation = location }
+            return LocationReferences.matches(for: token.query, in: world, excluding: excludedLocation).map { location in
+                let detail = location.containers.first.map { "Within \($0.displayName)" } ?? EntityKind.location.title
+                return Suggestion(id: location.persistentModelID, name: location.referenceName, title: location.displayName, detail: detail)
+            }
+        }
+    }
+
+    private func emptyMessage(for token: References.Token) -> String {
+        let noun = token.kind == .event ? "event" : "location"
+        guard !token.query.isEmpty else { return "No named \(noun)s in this world yet." }
+        return "No \(noun) matches \(token.kind.sigil)\(token.query)"
+    }
+
+    private func complete(_ token: References.Token, with name: String) {
+        let result = References.complete(token, with: name, in: text)
+        text = result.text
+        selection = TextSelection(insertionPoint: result.cursor)
+    }
+}
+
+/// One thing a mention could mean.
+private struct Suggestion: Identifiable {
+    let id: PersistentIdentifier
+    /// The reference name the mention will use.
+    let name: String
+    let title: String
+    let detail: String
+}
+
+private struct SuggestionBar: View {
+    let message: String
+    let suggestions: [Suggestion]
+    let onChoose: (String) -> Void
+
+    var body: some View {
+        Group {
+            if suggestions.isEmpty {
+                Text(message)
+                    .font(.odinCaption)
+                    .foregroundStyle(Color.odinInkFaded)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, OdinMetrics.screenPadding)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(suggestions) { suggestion in
+                            Button { onChoose(suggestion.name) } label: { chip(suggestion) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, OdinMetrics.screenPadding)
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .frame(height: 60)
+        .frame(maxWidth: .infinity)
+        .background(Color.odinVellum)
+        .overlay(alignment: .top) {
+            VStack(spacing: 2) {
+                Rectangle().fill(Color.odinGold.opacity(0.7)).frame(height: 1)
+                Rectangle().fill(Color.odinGold.opacity(0.35)).frame(height: 0.5)
+            }
+        }
+    }
+
+    private func chip(_ suggestion: Suggestion) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(suggestion.title)
+                .font(.odinLabel)
+                .foregroundStyle(Color.odinInk)
+            Text(suggestion.detail)
+                .font(.odinCaption)
+                .foregroundStyle(Color.odinInkFaded)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Color.odinParchment, in: .rect(cornerRadius: OdinMetrics.cornerRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: OdinMetrics.cornerRadius)
+                .strokeBorder(Color.odinGold.opacity(0.5), lineWidth: 0.75)
+        )
+    }
+}

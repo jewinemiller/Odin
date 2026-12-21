@@ -13,7 +13,8 @@ struct EntityRoute: Hashable {
     var startsEditing = false
 }
 
-/// A world's characters, groups or factions. Factions are shown as an outline of what is part of
+/// A world's characters, groups, factions or locations. Factions and locations are shown as an
+/// outline of what is part of
 /// what; a faction within several others appears under each.
 struct EntityListView: View {
     let world: World
@@ -64,8 +65,8 @@ struct EntityListView: View {
                 actionTitle: "Create a \(kind.title)",
                 action: create
             )
-        } else if kind == .faction {
-            FactionOutline(factions: entities, onDelete: { pendingDelete = $0 })
+        } else if kind.listsAsOutline {
+            NestedOutline(kind: kind, entities: entities, onDelete: { pendingDelete = $0 })
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 16)], spacing: 16) {
                 ForEach(entities) { entity in
@@ -107,7 +108,7 @@ struct EntityCard: View {
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinGold)
                 if !entity.summary.trimmed.isEmpty {
-                    Text(entity.summary.split(whereSeparator: \.isNewline).joined(separator: " "))
+                    Text(References.plainText(entity.summary, in: entity.world).split(whereSeparator: \.isNewline).joined(separator: " "))
                         .font(.odinCaption)
                         .foregroundStyle(Color.odinInkFaded)
                         .lineLimit(2)
@@ -119,15 +120,17 @@ struct EntityCard: View {
     }
 }
 
-// MARK: - Faction outline
+// MARK: - Nested outline
 
-/// Factions nested under the ones they are part of, each top-level realm in its own card.
-private struct FactionOutline: View {
-    let factions: [Entity]
+/// Factions or locations nested under the ones they are part of (a hideout under its church, under
+/// its city), each top-level one in its own card.
+private struct NestedOutline: View {
+    let kind: EntityKind
+    let entities: [Entity]
     let onDelete: (Entity) -> Void
 
-    /// One appearance of a faction in the outline. A faction within several others appears once
-    /// under each, so its id is the path to it.
+    /// One appearance of an entity in the outline. One within several others appears once under
+    /// each, so its id is the path to it.
     private struct Line: Identifiable {
         let entity: Entity
         let depth: Int
@@ -141,7 +144,7 @@ private struct FactionOutline: View {
                     NavigationLink(value: EntityRoute(entity: line.entity)) { row(line) }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            Button("Delete Faction", systemImage: "trash", role: .destructive) { onDelete(line.entity) }
+                            Button("Delete \(kind.title)", systemImage: "trash", role: .destructive) { onDelete(line.entity) }
                         }
                     if line.id != lines.last?.id { OdinHairline().padding(.leading, indent(line.depth)) }
                 }
@@ -178,14 +181,14 @@ private struct FactionOutline: View {
 
     private func indent(_ depth: Int) -> CGFloat { CGFloat(max(depth - 1, 0)) * 22 }
 
-    /// Each top-level faction with everything within it, depth first. Factions caught in a loop
-    /// (which ties prevent, but sync could produce) still appear, as their own roots.
+    /// Each top-level entity with everything within it, depth first. Any caught in a loop (which
+    /// nesting prevents, but sync could produce) still appear, as their own roots.
     private var trees: [[Line]] {
-        let roots = factions.filter { faction in !faction.containers.contains { $0.kind == .faction } }
+        let roots = entities.filter { entity in !entity.containers.contains { $0.kind == kind } }
         var seen: Set<UUID> = []
         var trees = roots.map { lines(from: $0, seen: &seen) }
-        for faction in factions where !seen.contains(faction.id) {
-            trees.append(lines(from: faction, seen: &seen))
+        for entity in entities where !seen.contains(entity.id) {
+            trees.append(lines(from: entity, seen: &seen))
         }
         return trees
     }
@@ -198,7 +201,7 @@ private struct FactionOutline: View {
             let pathHere = path + [entity.id]
             result.append(Line(entity: entity, depth: depth, id: pathHere.map(\.uuidString).joined(separator: "/")))
             let children = entity.parts
-                .filter { $0.kind == .faction && !pathHere.contains($0.id) }
+                .filter { $0.kind == kind && !pathHere.contains($0.id) }
                 .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedDescending }
             stack.append(contentsOf: children.map { ($0, depth + 1, pathHere) })
         }

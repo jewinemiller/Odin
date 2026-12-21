@@ -85,6 +85,7 @@ extension World {
         let location = Entity(kind: .location, name: name.trimmed)
         context.insert(location)
         location.world = self
+        location.referenceName = LocationReferences.uniqueName(for: location, in: self)
         return location
     }
 }
