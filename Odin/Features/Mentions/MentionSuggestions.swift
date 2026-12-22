@@ -43,16 +43,18 @@ struct MentionSuggestions: View {
         }
     }
 
-    /// For a location what it lies within; for a character their folk; for a group or faction
-    /// what it is: "Faction · Merchant guild".
+    /// For a location its type and what it lies within ("City · Within Eldmark"); for a character
+    /// their folk; for a group or faction what it is ("Faction · Merchant guild").
     private func detail(of entity: Entity) -> String {
         switch entity.kind {
         case .location:
-            return entity.containers.first.map { "Within \($0.displayName)" } ?? entity.kind.title
+            let within = entity.containers.first.map { "Within \($0.displayName)" } ?? ""
+            let parts = [entity.leadDetail, within].filter { !$0.isEmpty }
+            return parts.isEmpty ? entity.kind.title : parts.joined(separator: " · ")
         case .character:
             return entity.descriptor
         case .group, .faction:
-            return [entity.kind.title, entity.leadDetail].filter { !$0.isEmpty }.joined(separator: " · ")
+            return entity.kindAndDescriptor
         }
     }
 

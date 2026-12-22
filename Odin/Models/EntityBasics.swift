@@ -34,12 +34,14 @@ enum EntityBasics {
             BasicField(key: "type", label: "Kind", prompt: "Kingdom, empire, coalition, street gang…"),
             BasicField(key: "seat", label: "Seat", prompt: "Ironhold", isLocation: true),
         ]
-        case .location: []
+        case .location: [
+            BasicField(key: "type", label: "Type", prompt: "What sort of place it is"),
+        ]
         }
     }
 
-    /// The field that says what sort of thing it is (folk, or kind of group or faction): shown
-    /// under the name and on cards.
+    /// The field that says what sort of thing it is (folk, kind of group or faction, type of
+    /// location): shown under the name and on cards.
     static func leadField(for kind: EntityKind) -> BasicField? {
         fields(for: kind).first
     }

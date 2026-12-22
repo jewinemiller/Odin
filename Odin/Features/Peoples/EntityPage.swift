@@ -93,9 +93,11 @@ private struct EntityReadView: View {
 
     private var facts: [InfoRow] {
         EntityBasics.fields(for: entity.kind).compactMap { field in
+            if let location = entity.location(for: field) {
+                return InfoRow(label: field.label, value: location.nameAndDescriptor, isLink: true)
+            }
             let value = entity.value(of: field)
-            guard !value.isEmpty else { return nil }
-            return InfoRow(label: field.label, value: value, isLink: entity.location(for: field) != nil)
+            return value.isEmpty ? nil : InfoRow(label: field.label, value: value)
         }
     }
 
