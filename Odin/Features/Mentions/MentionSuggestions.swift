@@ -1,7 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// The events (`!`), locations (`#`) or characters (`@`) a mention being typed could mean, in a
+/// The events (`!`), locations (`#`) or characters, groups and factions (`@`) a mention being
+/// typed could mean, in a
 /// strip resting on the keyboard; tapping one completes the mention. Put it in a `.safeAreaInset(edge: .bottom)` of
 /// the page's scroll view, watching one text field's text and cursor.
 struct MentionSuggestions: View {
@@ -33,26 +34,32 @@ struct MentionSuggestions: View {
                 let detail = [event.timeline?.name, event.displayYear].compactMap { $0 }.joined(separator: " · ")
                 return Suggestion(id: event.persistentModelID, name: event.referenceName, title: event.headline, detail: detail)
             }
-        case .location, .character:
-            guard let kind = token.kind.entityKind else { return [] }
+        case .location, .person:
             var excludedEntity: Entity?
             if case .entity(let entity) = excluding { excludedEntity = entity }
-            return EntityReferences.matches(for: token.query, kind: kind, in: world, excluding: excludedEntity).map { entity in
+            return EntityReferences.matches(for: token.query, kind: token.kind, in: world, excluding: excludedEntity).map { entity in
                 Suggestion(id: entity.persistentModelID, name: entity.referenceName, title: entity.displayName, detail: detail(of: entity))
             }
         }
     }
 
-    /// For a location what it lies within; for a character their folk or kind.
+    /// For a location what it lies within; for a character their folk; for a group or faction
+    /// what it is: "Faction · Merchant guild".
     private func detail(of entity: Entity) -> String {
-        guard entity.kind == .location else { return entity.descriptor }
-        return entity.containers.first.map { "Within \($0.displayName)" } ?? entity.kind.title
+        switch entity.kind {
+        case .location:
+            return entity.containers.first.map { "Within \($0.displayName)" } ?? entity.kind.title
+        case .character:
+            return entity.descriptor
+        case .group, .faction:
+            return [entity.kind.title, entity.leadDetail].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
     }
 
     private func emptyMessage(for token: References.Token) -> String {
-        let noun = token.kind.entityKind?.title.lowercased() ?? "event"
-        if token.kind == .character {
-            guard !token.query.isEmpty else { return "No characters yet. Type a name to create one." }
+        let noun = token.kind == .location ? "location" : "event"
+        if token.kind == .person {
+            guard !token.query.isEmpty else { return "No one yet. Type a name to create a character." }
             return "\(token.kind.sigil)\(token.query) will become a new character when you finish."
         }
         guard !token.query.isEmpty else { return "No named \(noun)s in this world yet." }

@@ -111,7 +111,7 @@ struct EventPage: View {
         EventReferences.commitName(of: event)
         event.syncMentionLinks(newSince: earlier.names(.event))
         if let world {
-            EntityReferences.createMentionedCharacters(in: event.summary, newSince: earlier.names(.character), world: world, context: context)
+            EntityReferences.createMentionedCharacters(in: event.summary, newSince: earlier.names(.person), world: world, context: context)
         }
     }
 }

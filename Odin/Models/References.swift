@@ -6,24 +6,24 @@ enum MentionKind: CaseIterable, Hashable {
     case event
     /// `#name`: a location.
     case location
-    /// `@name`: a character. Naming someone new creates them (see
+    /// `@name`: a character, group or faction. Naming someone new creates a character (see
     /// `EntityReferences.createMentionedCharacters`).
-    case character
+    case person
 
     var sigil: Character {
         switch self {
         case .event: "!"
         case .location: "#"
-        case .character: "@"
+        case .person: "@"
         }
     }
 
-    /// The kind of entity this sign mentions; nil for events.
-    var entityKind: EntityKind? {
+    /// The kinds of entity this sign mentions; empty for events.
+    var entityKinds: [EntityKind] {
         switch self {
-        case .event: nil
-        case .location: .location
-        case .character: .character
+        case .event: []
+        case .location: [.location]
+        case .person: EntityKind.peoples
         }
     }
 
@@ -36,15 +36,15 @@ enum MentionKind: CaseIterable, Hashable {
 /// Where a mention leads.
 enum MentionTarget: Hashable {
     case event(TimelineEvent)
-    /// A location or character.
+    /// A location, character, group or faction.
     case entity(Entity)
 }
 
 /// Mentions in free text (event accounts and descriptions): `!reference-name` for an event,
-/// `#reference-name` for a location and `@reference-name` for a character in the same world. A
-/// reference name is the title in lowercase, words joined by dashes, punctuation dropped, with
-/// `-2`, `-3`, … added to later ones that share it. Names are stored on the event, location or
-/// character, so deleting one never renumbers another. Naming and lookup for each kind live in `EventReferences` and `EntityReferences`.
+/// `#reference-name` for a location and `@reference-name` for a character, group or faction in the
+/// same world. A reference name is the title in lowercase, words joined by dashes, punctuation
+/// dropped, with `-2`, `-3`, … added to later ones of the same sign that share it. Names are
+/// stored on the event or entity, so deleting one never renumbers another. Naming and lookup for each kind live in `EventReferences` and `EntityReferences`.
 enum References {
     /// A run of text: plain, or a mention.
     enum Segment {
@@ -149,10 +149,10 @@ enum References {
     /// What a mention points to, if it's still in the world.
     static func target(of kind: MentionKind, named name: String, in world: World?) -> MentionTarget? {
         guard let world else { return nil }
-        guard let entityKind = kind.entityKind else {
+        guard kind != .event else {
             return EventReferences.event(named: name, in: world).map(MentionTarget.event)
         }
-        return EntityReferences.entity(named: name, kind: entityKind, in: world).map(MentionTarget.entity)
+        return EntityReferences.entity(named: name, kind: kind, in: world).map(MentionTarget.entity)
     }
 
     /// The text with each mention replaced by its event's or location's name, for previews.
