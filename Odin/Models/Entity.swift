@@ -34,7 +34,7 @@ enum EntityKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// What the kind covers, for the world's page.
+    /// What the kind covers, shown while its list is empty.
     var blurb: String {
         switch self {
         case .character: "The people of the world."

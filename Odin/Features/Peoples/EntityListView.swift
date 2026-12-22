@@ -1,12 +1,6 @@
 import SwiftData
 import SwiftUI
 
-/// Opens the list of one kind of entity in a world.
-struct EntityListRoute: Hashable {
-    let world: World
-    let kind: EntityKind
-}
-
 /// Opens an entity's page, optionally straight into editing (as a new one does).
 struct EntityRoute: Hashable {
     let entity: Entity
@@ -25,16 +19,7 @@ struct EntityListView: View {
     @State private var pendingDelete: Entity?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) {
-                content
-            }
-            .padding(OdinMetrics.screenPadding)
-            .odinReadableWidth(900)
-        }
-        .odinBackground()
-        .navigationTitle(kind.pluralTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        OdinListPage(title: kind.pluralTitle) { content }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("New \(kind.title)", systemImage: "plus", action: create)
@@ -206,46 +191,5 @@ private struct NestedOutline: View {
             stack.append(contentsOf: children.map { ($0, depth + 1, pathHere) })
         }
         return result
-    }
-}
-
-// MARK: - World section
-
-/// A section of the world page with a tile for each of `kinds`, opening its list.
-struct EntityKindsSection: View {
-    let world: World
-    let title: String
-    let kinds: [EntityKind]
-
-    var body: some View {
-        OdinSectionHeader(title: title)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
-            ForEach(kinds) { kind in
-                NavigationLink(value: EntityListRoute(world: world, kind: kind)) { tile(kind) }
-                    .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func tile(_ kind: EntityKind) -> some View {
-        let count = world.entities(of: kind).count
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: kind.systemImage)
-                    .foregroundStyle(Color.odinGold)
-                Text(kind.pluralTitle)
-                    .font(.odinHeadline)
-                    .foregroundStyle(Color.odinInk)
-                Spacer(minLength: 0)
-                Text("\(count)")
-                    .font(.odinLabel)
-                    .foregroundStyle(Color.odinForest)
-            }
-            Text(kind.blurb)
-                .font(.odinCaption)
-                .foregroundStyle(Color.odinInkFaded)
-                .lineLimit(2, reservesSpace: true)
-        }
-        .odinCard(padding: 16)
     }
 }

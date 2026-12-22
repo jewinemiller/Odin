@@ -30,6 +30,25 @@ struct OdinEmptyState: View {
     }
 }
 
+// MARK: - List page
+
+/// A world's page, or one listing a part of it: a titled, scrolling column on parchment.
+struct OdinListPage<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) { content }
+                .padding(OdinMetrics.screenPadding)
+                .odinReadableWidth(900)
+        }
+        .odinBackground()
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 // MARK: - Form sheet
 
 /// A sheet with Cancel and a confirm action, on parchment, for creating or editing an entry.

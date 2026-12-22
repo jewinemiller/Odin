@@ -2,13 +2,21 @@ import PencilKit
 import SwiftData
 import SwiftUI
 
-/// The world page's maps: every map of the world and its locations.
-struct MapsSection: View {
+/// Every map of a world and its locations.
+struct MapListView: View {
     let world: World
 
     var body: some View {
-        OdinSectionHeader(title: "Maps")
-        MapGallery(world: world, maps: world.sortedMaps)
+        OdinListPage(title: "Maps") {
+            if world.sortedMaps.isEmpty {
+                Text("Draw the whole world, or one of its locations, with Apple Pencil or a finger.")
+                    .font(.odinBody)
+                    .foregroundStyle(Color.odinInkFaded)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            MapGallery(world: world, maps: world.sortedMaps)
+        }
     }
 }
 
