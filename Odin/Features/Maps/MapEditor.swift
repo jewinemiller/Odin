@@ -3,6 +3,9 @@ import SwiftUI
 /// The map drawing screen: a canvas filling the screen under a bar saying what the map is of, with
 /// the system drawing tools floating over it. Saves as you draw. Present it full screen, where no
 /// back swipe competes with drawing.
+///
+/// The bar is a plain view, not a navigation bar: that watches the canvas scroll and can resize it
+/// in response, which fits the page again, which scrolls it, without end.
 struct MapEditor: View {
     @Bindable var map: WorldMap
 
@@ -16,15 +19,13 @@ struct MapEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            bar
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: [.horizontal, .bottom])
-                .odinBackground()
-                .navigationTitle("Map")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { toolbar }
         }
+        .odinBackground()
         .defersSystemGestures(on: .all)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { controller.save() }
@@ -58,17 +59,28 @@ struct MapEditor: View {
         .labelsHidden()
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarLeading) {
-            Button("Undo", systemImage: "arrow.uturn.backward", action: controller.undo)
+    private var bar: some View {
+        HStack(spacing: 4) {
+            barButton("Undo", systemImage: "arrow.uturn.backward", action: controller.undo)
                 .disabled(!controller.canUndo)
-            Button("Redo", systemImage: "arrow.uturn.forward", action: controller.redo)
+            barButton("Redo", systemImage: "arrow.uturn.forward", action: controller.redo)
                 .disabled(!controller.canRedo)
+            subjectPicker
+                .frame(maxWidth: .infinity)
+            // As wide as the two buttons opposite, which keeps the menu centred.
+            barButton("Done", systemImage: "checkmark") { dismiss() }
+                .frame(width: 92, alignment: .trailing)
         }
-        ToolbarItem(placement: .principal) { subjectPicker }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button("Done", systemImage: "checkmark") { dismiss() }
-        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 4)
+        .overlay(alignment: .bottom) { OdinHairline() }
+    }
+
+    private func barButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .font(.title3)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
     }
 }
