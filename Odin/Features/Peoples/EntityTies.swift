@@ -29,7 +29,7 @@ struct EntityTiesPanel: View {
     // MARK: Relationships
 
     private var relationships: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: OdinMetrics.cardSpacing) {
             OdinPanel(title: "Relationships") {
                 let ties = entity.relationships
                 if ties.isEmpty {
@@ -59,7 +59,7 @@ struct EntityTiesPanel: View {
     // MARK: Nesting
 
     private var nesting: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: OdinMetrics.cardSpacing) {
             OdinPanel(title: "Part Of") {
                 let containers = entity.containers
                 let parts = entity.parts

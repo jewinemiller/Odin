@@ -29,7 +29,7 @@ struct TimelineListView: View {
     }
 
     private var cards: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 16)], spacing: 16) {
+        OdinCardGrid(minimum: 260) {
             ForEach(world.sortedTimelines) { timeline in
                 NavigationLink(value: timeline) { TimelineCard(timeline: timeline) }
                     .buttonStyle(.plain)

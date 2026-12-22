@@ -53,7 +53,7 @@ struct EntityListView: View {
         } else if kind.listsAsOutline {
             NestedOutline(kind: kind, entities: entities, onDelete: { pendingDelete = $0 })
         } else {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 16)], spacing: 16) {
+            OdinCardGrid(minimum: 260) {
                 ForEach(entities) { entity in
                     NavigationLink(value: EntityRoute(entity: entity)) { EntityCard(entity: entity) }
                         .buttonStyle(.plain)
@@ -123,18 +123,20 @@ private struct NestedOutline: View {
     }
 
     var body: some View {
-        ForEach(trees, id: \.first?.id) { lines in
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(lines) { line in
-                    NavigationLink(value: EntityRoute(entity: line.entity)) { row(line) }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Delete \(kind.title)", systemImage: "trash", role: .destructive) { onDelete(line.entity) }
-                        }
-                    if line.id != lines.last?.id { OdinHairline().padding(.leading, indent(line.depth)) }
+        VStack(spacing: OdinMetrics.cardSpacing) {
+            ForEach(trees, id: \.first?.id) { lines in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(lines) { line in
+                        NavigationLink(value: EntityRoute(entity: line.entity)) { row(line) }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Delete \(kind.title)", systemImage: "trash", role: .destructive) { onDelete(line.entity) }
+                            }
+                        if line.id != lines.last?.id { OdinHairline().padding(.leading, indent(line.depth)) }
+                    }
                 }
+                .odinCard(padding: 16)
             }
-            .odinCard(padding: 16)
         }
     }
 

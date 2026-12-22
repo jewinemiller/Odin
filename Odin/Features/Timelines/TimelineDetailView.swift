@@ -57,7 +57,7 @@ struct TimelineDetailView: View {
     }
 
     private func split(_ layout: LayoutClass) -> some View {
-        HStack(alignment: .top, spacing: 20) {
+        HStack(alignment: .top, spacing: OdinMetrics.sectionSpacing) {
             ScrollView {
                 eventList()
                     .padding(.vertical, OdinMetrics.screenPadding)
@@ -88,7 +88,7 @@ struct TimelineDetailView: View {
     @ViewBuilder
     private func eventList() -> some View {
         let ages = timeline.sortedAges
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) {
             if !timeline.summary.isEmpty {
                 Text(timeline.summary)
                     .font(.odinBody)
@@ -103,7 +103,7 @@ struct TimelineDetailView: View {
                 ) { addEvent() }
             } else {
                 ForEach(ages) { age in ageSection(age) }
-                HStack(spacing: 12) {
+                HStack(spacing: OdinMetrics.cardSpacing) {
                     Button("Add Event") { addEvent() }
                     Button("Add Age") { isAddingAge = true }
                 }
@@ -115,7 +115,7 @@ struct TimelineDetailView: View {
     /// An age's header followed by its events on the rail.
     private func ageSection(_ age: TimelineAge) -> some View {
         let events = age.sortedEvents
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: OdinMetrics.cardSpacing) {
             ageHeader(age)
             if events.isEmpty {
                 Text("No events in this age yet.")
@@ -299,7 +299,7 @@ private struct EventRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             TimelineRail(isTurningPoint: event.isTurningPoint, isHighlighted: isSelected)
-            card.padding(.bottom, 12)
+            card.padding(.bottom, OdinMetrics.cardSpacing)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

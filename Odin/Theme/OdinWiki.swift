@@ -37,13 +37,13 @@ struct WikiScaffold<Header: View, Facts: View, Article: View, Related: View>: Vi
         case .regular:
             VStack(alignment: .leading, spacing: OdinMetrics.sectionSpacing) {
                 header
-                HStack(alignment: .top, spacing: 20) {
+                HStack(alignment: .top, spacing: OdinMetrics.sectionSpacing) {
                     column { article }
                     column { side }.frame(width: 250)
                 }
             }
         case .wide:
-            HStack(alignment: .top, spacing: 24) {
+            HStack(alignment: .top, spacing: OdinMetrics.sectionSpacing) {
                 if !contents.isEmpty {
                     ContentsSidebar(sections: contents) { section in
                         withAnimation { proxy.scrollTo(section, anchor: .top) }

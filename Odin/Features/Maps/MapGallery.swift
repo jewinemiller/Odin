@@ -45,8 +45,8 @@ private struct MapGallery: View {
     @State private var pendingDelete: WorldMap?
 
     var body: some View {
-        VStack(spacing: 16) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
+        VStack(spacing: OdinMetrics.cardSpacing) {
+            OdinCardGrid(minimum: 150) {
                 ForEach(maps) { map in
                     Button { openMap = map } label: { MapCard(map: map) }
                         .buttonStyle(.plain)
