@@ -114,6 +114,7 @@ private struct EntityReadView: View {
             description
         } related: {
             ImportantDatesPanel(entity: entity)
+            if entity.kind.mentionKind != nil { MentionedInPanel(entity: entity) }
             EntityTiesPanel(entity: entity)
             if entity.kind == .location && !entity.namedHereBy.isEmpty { NamedHerePanel(location: entity) }
         }
