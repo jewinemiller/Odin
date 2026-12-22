@@ -239,7 +239,7 @@ private struct EntityPicker: View {
         VStack(spacing: 0) {
             ForEach(others) { other in
                 Button { onPick(.existing(other)) } label: {
-                    EntityRow(entity: other, subtitle: Text("\(other.kind.title) · \(other.descriptor)"))
+                    EntityRow(entity: other, subtitle: Text(other.kindAndDescriptor))
                         .padding(.vertical, 10)
                 }
                 .buttonStyle(.plain)

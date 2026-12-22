@@ -44,7 +44,7 @@ struct LocationField: View {
         return FlowLayout(spacing: 8) {
             ForEach(matches) { location in
                 Button { choose(location) } label: {
-                    OdinChip(text: location.displayName, systemImage: EntityKind.location.systemImage)
+                    OdinChip(text: location.nameAndDescriptor, systemImage: EntityKind.location.systemImage)
                 }
                 .buttonStyle(.plain)
             }

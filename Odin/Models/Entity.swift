@@ -167,6 +167,16 @@ final class Entity {
     var descriptor: String {
         leadDetail.isEmpty ? kind.title : leadDetail
     }
+
+    /// The kind, then the lead detail if filled in: "Location · City", or just "Faction".
+    var kindAndDescriptor: String {
+        [kind.title, leadDetail].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// The name, then the lead detail if filled in: "Riverhold · City".
+    var nameAndDescriptor: String {
+        [displayName, leadDetail].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 }
 
 extension World {
