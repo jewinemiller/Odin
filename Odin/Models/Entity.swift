@@ -72,7 +72,9 @@ enum EntityKind: String, CaseIterable, Identifiable {
     /// What deleting one also removes, for the confirmation.
     var deleteNote: String {
         let dates = "Its important dates stay on their timelines."
-        return hasRelationships ? "Its relationships are removed too. \(dates)" : dates
+        return hasRelationships
+            ? "Its relationships are removed too. \(dates)"
+            : "\(dates) Its maps are kept as maps of the whole world."
     }
 
     var descriptionPrompt: String {
@@ -117,6 +119,11 @@ final class Entity {
     /// their timelines. Use `sortedDates`.
     @Relationship(deleteRule: .nullify, inverse: \TimelineEvent.subject)
     var importantDates: [TimelineEvent]? = []
+
+    /// Locations only: maps of it. Deleting the location keeps them, as maps of the whole world.
+    /// Use `sortedMaps`.
+    @Relationship(deleteRule: .nullify, inverse: \WorldMap.location)
+    var maps: [WorldMap]? = []
 
     init(kind: EntityKind, name: String = "") {
         self.kindRaw = kind.rawValue

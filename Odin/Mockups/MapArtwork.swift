@@ -295,20 +295,3 @@ struct MapScaleBar: View {
         .accessibilityHidden(true)
     }
 }
-
-extension View {
-    /// Double gold rule around a map, like a printed plate.
-    func mapPlateFrame() -> some View {
-        self
-            .clipShape(.rect(cornerRadius: OdinMetrics.cornerRadius))
-            .overlay(
-                ZStack {
-                    RoundedRectangle(cornerRadius: OdinMetrics.cornerRadius)
-                        .strokeBorder(Color.odinGold.opacity(0.8), lineWidth: 1.25)
-                    RoundedRectangle(cornerRadius: OdinMetrics.cornerRadius - 2)
-                        .strokeBorder(Color.odinGold.opacity(0.4), lineWidth: 0.5)
-                        .padding(4)
-                }
-            )
-    }
-}
