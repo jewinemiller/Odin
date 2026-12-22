@@ -24,6 +24,10 @@ final class World {
     @Relationship(deleteRule: .cascade, inverse: \Entity.world)
     var entities: [Entity]? = []
 
+    /// Its hand-drawn maps, including those of its locations. Use `sortedMaps`.
+    @Relationship(deleteRule: .cascade, inverse: \WorldMap.world)
+    var maps: [WorldMap]? = []
+
     init(name: String, summary: String = "") {
         self.name = name
         self.summary = summary

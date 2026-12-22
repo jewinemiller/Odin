@@ -115,6 +115,7 @@ private struct EntityReadView: View {
         } article: {
             description
         } related: {
+            if entity.kind == .location { LocationMapsPanel(location: entity) }
             ImportantDatesPanel(entity: entity)
             if entity.kind.mentionKind != nil { MentionedInPanel(entity: entity) }
             EntityTiesPanel(entity: entity)
