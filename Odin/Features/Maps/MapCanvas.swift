@@ -82,6 +82,10 @@ final class MapCanvasController: NSObject, PKCanvasViewDelegate, PKToolPickerObs
 
     // MARK: Canvas
 
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        canvas?.placePage()
+    }
+
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         saveSoon()
         // The change may be registered for undo only after this call.
@@ -115,8 +119,7 @@ final class MapCanvasController: NSObject, PKCanvasViewDelegate, PKToolPickerObs
         guard let canvas, let window = canvas.window else { return }
         let tools = toolPicker.frameObscured(in: window)
         guard !tools.isNull, !tools.isEmpty else { return }
-        let covered = canvas.convert(canvas.bounds, to: window).maxY - tools.minY
-        if covered > canvas.contentInset.bottom { canvas.contentInset.bottom = covered }
+        canvas.leaveRoomBelow(canvas.convert(canvas.bounds, to: window).maxY - tools.minY)
     }
 }
 
@@ -135,8 +138,8 @@ struct MapCanvas: UIViewRepresentable {
     func updateUIView(_ canvas: MapCanvasView, context: Context) {}
 }
 
-/// A canvas drawn on with Apple Pencil or a finger; two fingers pan and zoom. The page always
-/// covers the whole view, so everywhere that shows can be drawn on.
+/// A canvas drawn on with Apple Pencil or a finger; two fingers pan and zoom. It opens with
+/// the page covering the whole view; zoomed out, the whole page shows, centred on a darker margin.
 final class MapCanvasView: PKCanvasView {
     let toolPicker = PKToolPicker()
     /// Called once, when the page has been sized and a drawing can be put on it.
@@ -146,6 +149,12 @@ final class MapCanvasView: PKCanvasView {
     /// Its own, so undo here never reaches edits made elsewhere in the app.
     private let drawingUndoManager = UndoManager()
     private var fittedSize = CGSize.zero
+    /// The zoom at which the page just covers the view.
+    private var coverZoom: CGFloat = 1
+    private var roomBelow: CGFloat = 0
+    /// Covers everything beyond the page's edges: a clear view over the page with a very thick border.
+    private let margin = UIView()
+    private static let marginWidth: CGFloat = 2000
 
     override var undoManager: UndoManager? { drawingUndoManager }
 
@@ -157,6 +166,12 @@ final class MapCanvasView: PKCanvasView {
         contentInsetAdjustmentBehavior = .never
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
+        bouncesZoom = false
+        margin.isUserInteractionEnabled = false
+        margin.layer.borderColor = UIColor(Color.odinParchmentDeep).cgColor
+        margin.layer.borderWidth = Self.marginWidth
+        margin.layer.zPosition = 1
+        addSubview(margin)
         toolPicker.colorUserInterfaceStyle = .light
         toolPicker.overrideUserInterfaceStyle = .light
         toolPicker.showsDrawingPolicyControls = false
@@ -188,7 +203,7 @@ final class MapCanvasView: PKCanvasView {
     private func fitPage() {
         let page = MapPage.size
         let isFirst = fittedSize == .zero
-        let closeness = isFirst ? 1 : zoomScale / minimumZoomScale
+        let closeness = isFirst ? 1 : zoomScale / coverZoom
         let middle = isFirst ? CGPoint(x: page.width / 2, y: page.height / 2) : CGPoint(
             x: (contentOffset.x + fittedSize.width / 2) / zoomScale,
             y: (contentOffset.y + fittedSize.height / 2) / zoomScale
@@ -197,18 +212,43 @@ final class MapCanvasView: PKCanvasView {
 
         // PencilKit takes the page's size from `contentSize` at a zoom of 1. Sized while zoomed, it
         // gets the page wrong and cuts the drawing off, so size first and zoom after.
-        let cover = max(bounds.width / page.width, bounds.height / page.height)
-        minimumZoomScale = min(cover, 1)
-        maximumZoomScale = max(cover * Self.closestZoom, 1)
+        let whole = min(bounds.width / page.width, bounds.height / page.height)
+        coverZoom = max(bounds.width / page.width, bounds.height / page.height)
+        minimumZoomScale = min(whole, 1)
+        maximumZoomScale = max(coverZoom * Self.closestZoom, 1)
         zoomScale = 1
         contentSize = page
-        zoomScale = cover * closeness
-        minimumZoomScale = cover
-        maximumZoomScale = cover * Self.closestZoom
+        zoomScale = max(coverZoom * closeness, whole)
+        minimumZoomScale = whole
+        maximumZoomScale = coverZoom * Self.closestZoom
 
+        placePage()
         contentOffset = CGPoint(
-            x: min(max(middle.x * zoomScale - bounds.width / 2, 0), max(contentSize.width - bounds.width, 0)),
-            y: min(max(middle.y * zoomScale - bounds.height / 2, 0), max(contentSize.height - bounds.height, 0))
+            x: offset(centring: middle.x * zoomScale, view: bounds.width, content: contentSize.width, before: contentInset.left, after: contentInset.right),
+            y: offset(centring: middle.y * zoomScale, view: bounds.height, content: contentSize.height, before: contentInset.top, after: contentInset.bottom)
         )
+    }
+
+    /// The scroll offset along one axis that puts `point` mid-view, kept within the page's margins.
+    private func offset(centring point: CGFloat, view: CGFloat, content: CGFloat, before: CGFloat, after: CGFloat) -> CGFloat {
+        max(min(point - view / 2, content - view + after), -before)
+    }
+
+    /// Centres the page where it's smaller than the view, and keeps the margin around it. Call
+    /// whenever the zoom changes. It must never change the canvas's own size.
+    func placePage() {
+        let page = CGRect(x: 0, y: 0, width: MapPage.size.width * zoomScale, height: MapPage.size.height * zoomScale)
+        let side = max((bounds.width - page.width) / 2, 0)
+        let above = max((bounds.height - page.height) / 2, 0)
+        let inset = UIEdgeInsets(top: above, left: side, bottom: max(above, roomBelow), right: side)
+        if inset != contentInset { contentInset = inset }
+        margin.frame = page.insetBy(dx: -Self.marginWidth, dy: -Self.marginWidth)
+    }
+
+    /// Lets the page scroll up by at least `height`, clear of tools docked below. Only ever grows.
+    func leaveRoomBelow(_ height: CGFloat) {
+        guard height > roomBelow else { return }
+        roomBelow = height
+        placePage()
     }
 }
