@@ -1,23 +1,37 @@
 import SwiftData
 import SwiftUI
 
-/// The world page's calendars: a card for each, opening its editor, and a button to make one.
-struct CalendarsSection: View {
+/// A world's calendars: a card for each, opening its editor.
+struct CalendarListView: View {
     let world: World
 
     @Environment(\.modelContext) private var context
     @State private var newCalendar: WorldCalendar?
 
     var body: some View {
-        OdinSectionHeader(title: "Calendars")
-        let calendars = world.sortedCalendars
-        if calendars.isEmpty {
-            Text("Divide this world's years into seasons, months or anything else, then choose a calendar for an age so its events can fall on a day.")
-                .font(.odinCaption)
-                .foregroundStyle(Color.odinInkFaded)
+        OdinListPage(title: "Calendars") {
+            if world.sortedCalendars.isEmpty { emptyState } else { cards }
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("New Calendar", systemImage: "plus", action: create)
+            }
+        }
+        .navigationDestination(item: $newCalendar) { CalendarEditor(calendar: $0) }
+    }
+
+    private var emptyState: some View {
+        OdinEmptyState(
+            title: "No calendars yet",
+            message: "Divide this world's years into seasons, months or anything else, then choose a calendar for an age so its events can fall on a day.",
+            actionTitle: "Add a Calendar",
+            action: create
+        )
+    }
+
+    private var cards: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
-            ForEach(calendars) { calendar in
+            ForEach(world.sortedCalendars) { calendar in
                 NavigationLink(value: calendar) { card(calendar) }
                     .buttonStyle(.plain)
                     .contextMenu {
@@ -25,11 +39,6 @@ struct CalendarsSection: View {
                     }
             }
         }
-        Button("Add a Calendar", action: create)
-            .buttonStyle(.odinSecondary)
-            .frame(maxWidth: 300)
-            .frame(maxWidth: .infinity)
-            .navigationDestination(item: $newCalendar) { CalendarEditor(calendar: $0) }
     }
 
     private func card(_ calendar: WorldCalendar) -> some View {
