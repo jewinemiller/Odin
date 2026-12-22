@@ -20,7 +20,7 @@ struct ImportantDatesPanel: View {
                         .foregroundStyle(Color.odinInkFaded)
                 }
                 ForEach(dates) { event in
-                    NavigationLink(value: EventRoute(event: event)) { DateRow(event: event) }
+                    NavigationLink(value: EventRoute(event: event)) { EventDateRow(event: event, title: event.displayTitle) }
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button("Delete Event", systemImage: "trash", role: .destructive) { pendingDelete = event }
@@ -46,14 +46,16 @@ struct ImportantDatesPanel: View {
     }
 }
 
-/// A date in the list: what happened, then when and on which timeline.
-private struct DateRow: View {
+/// An event in a list: what happened, then when and on which timeline.
+struct EventDateRow: View {
     let event: TimelineEvent
+    /// `displayTitle` on the event's own subject's page, `headline` elsewhere.
+    let title: String
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(event.displayTitle)
+                Text(title)
                     .font(.odinHeadline)
                     .foregroundStyle(Color.odinInk)
                 detail

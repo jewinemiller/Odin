@@ -17,11 +17,24 @@ extension Entity {
 
     /// The important dates, by timeline in the world's order, then in order along each timeline.
     var sortedDates: [TimelineEvent] {
-        let timelines = world?.sortedTimelines ?? []
+        World.inTimelineOrder(importantDates ?? [], timelines: world?.sortedTimelines ?? [])
+    }
+
+    /// Events whose accounts mention this entity (`@name` or `#name`), in timeline order.
+    var mentioningEvents: [TimelineEvent] {
+        guard let mentionKind = kind.mentionKind, !referenceName.isEmpty, let world else { return [] }
+        let events = world.allEvents.filter { References.mentionedNames(mentionKind, in: $0.summary).contains(referenceName) }
+        return World.inTimelineOrder(events, timelines: world.sortedTimelines)
+    }
+}
+
+extension World {
+    /// Events grouped by timeline (in the world's order), each timeline's in its own order.
+    static func inTimelineOrder(_ events: [TimelineEvent], timelines: [Timeline]) -> [TimelineEvent] {
         func timelineIndex(_ event: TimelineEvent) -> Int {
             timelines.firstIndex { $0 == event.timeline } ?? timelines.count
         }
-        return (importantDates ?? []).sorted { lhs, rhs in
+        return events.sorted { lhs, rhs in
             let left = timelineIndex(lhs), right = timelineIndex(rhs)
             return left != right ? left < right : lhs.precedes(rhs)
         }
