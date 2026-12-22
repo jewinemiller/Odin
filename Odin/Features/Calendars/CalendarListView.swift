@@ -30,7 +30,7 @@ struct CalendarListView: View {
     }
 
     private var cards: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 16)], spacing: 16) {
+        OdinCardGrid(minimum: 220) {
             ForEach(world.sortedCalendars) { calendar in
                 NavigationLink(value: calendar) { card(calendar) }
                     .buttonStyle(.plain)

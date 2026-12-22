@@ -55,7 +55,7 @@ struct WorldsView: View {
             ) { isCreatingWorld = true }
         } else {
             OdinSectionHeader(title: "Your Worlds")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16)], spacing: 16) {
+            OdinCardGrid(minimum: 280) {
                 ForEach(worlds) { world in
                     NavigationLink(value: world) { WorldCard(world: world) }
                         .buttonStyle(.plain)

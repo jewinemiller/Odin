@@ -12,7 +12,7 @@ struct LoreSection: View {
     @State private var isLinking = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: OdinMetrics.cardSpacing) {
             OdinSectionHeader(title: "Lore")
             OdinPanel(title: "Linked Events") {
                 linkList

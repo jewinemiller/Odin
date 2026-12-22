@@ -93,7 +93,7 @@ All styling lives in `Odin/Theme/`. Use it; don't hard-code colours, fonts or on
 
 - **Colours** (`OdinColors.swift`): parchment background, vellum for cards, ink for text, forest green for primary actions and tint, gold for ornament and borders, ember for destructive actions. Use `Color.odin*` only.
 - **Type** (`OdinTypography.swift`): the system serif (New York) through `Font.odin*`, so Dynamic Type works. Use `.odinEngraved()` for uppercase, widely tracked labels and buttons.
-- **Surfaces** (`OdinSurfaces.swift`): `.odinBackground()` on every screen and `.odinCard()` for panels (double gold rule); `.mapPlateFrame()` around maps. Spacing comes from `OdinMetrics`.
+- **Surfaces** (`OdinSurfaces.swift`): `.odinBackground()` on every screen and `.odinCard()` for panels (double gold rule); `.mapPlateFrame()` around maps. Spacing comes from `OdinMetrics` and is kept tight: `cardSpacing` between cards, `sectionSpacing` between the parts of a page. Every grid of cards is an `OdinCardGrid`.
 - **Ornaments** (`OdinOrnaments.swift`): `OdinEmblem` (the Yggdrasil emblem, tintable), `OrnamentDivider`, `OdinSectionHeader`.
 - **Buttons** (`OdinButtonStyles.swift`): `.buttonStyle(.odinPrimary)` and `.buttonStyle(.odinSecondary)`.
 - **UIKit chrome** (`OdinAppearance.swift`): navigation bar fonts and colours, applied at launch.

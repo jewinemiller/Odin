@@ -57,6 +57,19 @@ extension View {
     }
 }
 
+/// Cards in as many equal columns as fit, each at least `minimum` wide. Use it for every grid of
+/// cards, so they are all spaced alike.
+struct OdinCardGrid<Content: View>: View {
+    let minimum: CGFloat
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: OdinMetrics.cardSpacing)], spacing: OdinMetrics.cardSpacing) {
+            content
+        }
+    }
+}
+
 // MARK: - Map plate
 
 extension View {
@@ -81,5 +94,8 @@ extension View {
 enum OdinMetrics {
     static let cornerRadius: CGFloat = 6
     static let screenPadding: CGFloat = 20
-    static let sectionSpacing: CGFloat = 24
+    /// Between the parts of a page: its header, panels and columns.
+    static let sectionSpacing: CGFloat = 12
+    /// Between cards that sit together, and between a panel and its button.
+    static let cardSpacing: CGFloat = 8
 }

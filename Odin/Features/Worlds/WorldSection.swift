@@ -61,7 +61,7 @@ struct WorldSectionGrid: View {
     let world: World
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 12)], spacing: 12) {
+        OdinCardGrid(minimum: 100) {
             ForEach(WorldSection.all) { section in
                 NavigationLink(value: WorldSectionRoute(world: world, section: section)) { tile(section) }
                     .buttonStyle(.plain)

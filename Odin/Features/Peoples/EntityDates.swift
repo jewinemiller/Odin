@@ -11,7 +11,7 @@ struct ImportantDatesPanel: View {
     @State private var pendingDelete: TimelineEvent?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: OdinMetrics.cardSpacing) {
             OdinPanel(title: "Important Dates") {
                 let dates = entity.sortedDates
                 if dates.isEmpty {
