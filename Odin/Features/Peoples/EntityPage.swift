@@ -71,7 +71,7 @@ struct EntityScreen: View {
         EntityReferences.commitName(of: entity)
         // A renamed entity renames its important dates' reference names, which lead with its name.
         (entity.importantDates ?? []).forEach(EventReferences.commitName)
-        EntityReferences.createMentionedCharacters(in: entity.summary, newSince: earlier.names(.character), world: world, context: context)
+        EntityReferences.createMentionedCharacters(in: entity.summary, newSince: earlier.names(.person), world: world, context: context)
     }
 
     private func delete() {
@@ -173,7 +173,7 @@ private struct EntityEditor: View {
             }
             OdinField(label: "Description") {
                 TextField(
-                    entity.kind.descriptionPrompt + ". Type ! to link an event, # a location, @ a character.",
+                    entity.kind.descriptionPrompt + ". Type ! to link an event, # a location, @ a person, group or faction.",
                     text: $entity.summary,
                     selection: $descriptionSelection,
                     axis: .vertical
@@ -206,7 +206,7 @@ private struct EntityEditor: View {
         }
     }
 
-    /// For locations and characters: the name descriptions and accounts use to link here, as it
+    /// For kinds that can be mentioned: the name descriptions and accounts use to link here, as it
     /// will be once editing ends.
     @ViewBuilder
     private var referenceHint: some View {

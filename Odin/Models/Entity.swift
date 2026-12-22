@@ -61,9 +61,9 @@ enum EntityKind: String, CaseIterable, Identifiable {
 
     var canNest: Bool { !nestingKinds.isEmpty }
 
-    /// How free text mentions this kind (`#` locations, `@` characters); nil when it can't be.
+    /// How free text mentions this kind (`#` locations, `@` characters, groups and factions).
     var mentionKind: MentionKind? {
-        MentionKind.allCases.first { $0.entityKind == self }
+        MentionKind.allCases.first { $0.entityKinds.contains(self) }
     }
 
     /// Factions and locations are listed as an outline of what is within what.
@@ -172,8 +172,17 @@ final class Entity {
 extension World {
     /// The world's entities of one kind, by name.
     func entities(of kind: EntityKind) -> [Entity] {
-        (entities ?? []).filter { $0.kind == kind }.sorted {
-            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
-        }
+        (entities ?? []).filter { $0.kind == kind }.sorted(by: Entity.byName)
+    }
+
+    /// The world's entities a sign mentions (all characters, groups and factions for `@`), by name.
+    func entities(mentionedBy mentionKind: MentionKind) -> [Entity] {
+        (entities ?? []).filter { $0.kind.mentionKind == mentionKind }.sorted(by: Entity.byName)
+    }
+}
+
+extension Entity {
+    static func byName(_ lhs: Entity, _ rhs: Entity) -> Bool {
+        lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
     }
 }

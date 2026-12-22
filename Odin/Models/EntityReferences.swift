@@ -1,13 +1,14 @@
 import Foundation
 import SwiftData
 
-/// Naming and finding entities for mentions: `#` locations and `@` characters (see `References`).
-/// Only kinds with a mention sign (`EntityKind.mentionKind`) have reference names, unique within
-/// their kind.
+/// Naming and finding entities for mentions: `#` locations and `@` characters, groups and
+/// factions (see `References`). Only kinds with a mention sign (`EntityKind.mentionKind`) have
+/// reference names, unique among everything that sign mentions.
 enum EntityReferences {
-    /// The name the entity would have, given the names others of its kind in the world already hold.
+    /// The name the entity would have, given the names others its sign mentions already hold.
     static func uniqueName(for entity: Entity, in world: World) -> String {
-        let taken = Set(world.entities(of: entity.kind).filter { $0 != entity }.map(\.referenceName))
+        let others = entity.kind.mentionKind.map(world.entities(mentionedBy:)) ?? world.entities(of: entity.kind)
+        let taken = Set(others.filter { $0 != entity }.map(\.referenceName))
         return References.uniqueName(for: entity.name, taken: taken)
     }
 
@@ -30,23 +31,24 @@ enum EntityReferences {
         world.rewriteMentions(mentionKind, from: old, to: new)
     }
 
-    static func entity(named name: String, kind: EntityKind, in world: World) -> Entity? {
-        world.entities(of: kind).first { $0.referenceName == name }
+    static func entity(named name: String, kind: MentionKind, in world: World) -> Entity? {
+        world.entities(mentionedBy: kind).first { $0.referenceName == name }
     }
 
-    /// Entities of `kind` a mention could mean, best first.
-    static func matches(for query: String, kind: EntityKind, in world: World, excluding entity: Entity?, limit: Int = 12) -> [Entity] {
-        let candidates = world.entities(of: kind).filter { $0 != entity && !$0.referenceName.isEmpty }
+    /// Entities a mention with this sign could mean, best first.
+    static func matches(for query: String, kind: MentionKind, in world: World, excluding entity: Entity?, limit: Int = 12) -> [Entity] {
+        let candidates = world.entities(mentionedBy: kind).filter { $0 != entity && !$0.referenceName.isEmpty }
         return References.ranked(candidates, for: query, name: \.referenceName, title: \.name, limit: limit)
     }
 
-    /// Creates a blank character for each `@name` in `text` that names no one yet, so it can be
+    /// Creates a blank character for each `@name` in `text` that names no one (no character, group
+    /// or faction) yet, so it can be
     /// filled out later. Only mentions not already in `earlierNames` (those added in this edit)
     /// count, so deleting a character doesn't bring it back the next time an old text is edited.
     static func createMentionedCharacters(in text: String, newSince earlierNames: Set<String>, world: World, context: ModelContext) {
-        for typed in References.typedMentions(.character, in: text) {
+        for typed in References.typedMentions(.person, in: text) {
             let name = typed.lowercased()
-            guard !earlierNames.contains(name), entity(named: name, kind: .character, in: world) == nil else { continue }
+            guard !earlierNames.contains(name), entity(named: name, kind: .person, in: world) == nil else { continue }
             let character = Entity(kind: .character, name: displayName(fromTyped: typed))
             context.insert(character)
             character.world = world

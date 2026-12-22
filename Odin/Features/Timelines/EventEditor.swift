@@ -89,7 +89,7 @@ struct EventEditorForm: View {
     private var accountField: some View {
         OdinField(label: "Account") {
             TextField(
-                "What happened, and why it mattered. Type ! to link an event, # a location, @ a character.",
+                "What happened, and why it mattered. Type ! to link an event, # a location, @ a person, group or faction.",
                 text: $event.summary,
                 selection: $accountSelection,
                 axis: .vertical
