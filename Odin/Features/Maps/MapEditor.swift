@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The map drawing screen: what the map is of, the canvas, and the system drawing tools. Saves as
-/// you draw. Present it full screen, where no back swipe competes with drawing.
+/// The map drawing screen: a canvas filling the screen under a bar saying what the map is of, with
+/// the system drawing tools floating over it. Saves as you draw. Present it full screen, where no
+/// back swipe competes with drawing.
 struct MapEditor: View {
     @Bindable var map: WorldMap
 
@@ -16,19 +17,15 @@ struct MapEditor: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 14) {
-                subjectPicker
-                canvas
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .padding(.bottom, controller.toolsHeight)
-            .frame(maxWidth: .infinity)
-            .odinBackground()
-            .navigationTitle("Map")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
+            canvas
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea(edges: [.horizontal, .bottom])
+                .odinBackground()
+                .navigationTitle("Map")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { toolbar }
         }
+        .defersSystemGestures(on: .all)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { controller.save() }
         }
@@ -39,8 +36,6 @@ struct MapEditor: View {
     private var canvas: some View {
         if controller.openedDrawing != nil {
             MapCanvas(controller: controller)
-                .aspectRatio(MapPage.size, contentMode: .fit)
-                .mapPlateFrame()
                 .accessibilityLabel("Map of \(map.title)")
         } else {
             Text("This map can't be opened. It may have been drawn with a newer version of iOS.")
@@ -51,21 +46,16 @@ struct MapEditor: View {
         }
     }
 
-    /// The whole world, or one of its locations.
+    /// What the map is of: the whole world, or one of its locations.
     private var subjectPicker: some View {
-        HStack(spacing: 4) {
-            Text("Map of")
-                .font(.odinCaption)
-                .foregroundStyle(Color.odinInkFaded)
-            Picker("Map of", selection: $map.location) {
-                Text("The whole world").tag(Entity?.none)
-                ForEach(map.world?.entities(of: .location) ?? []) { location in
-                    Text(location.nameAndDescriptor).tag(Optional(location))
-                }
+        Picker("Map of", selection: $map.location) {
+            Text("Whole world").tag(Entity?.none)
+            ForEach(map.world?.entities(of: .location) ?? []) { location in
+                Text(location.nameAndDescriptor).tag(Optional(location))
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
         }
+        .pickerStyle(.menu)
+        .labelsHidden()
     }
 
     @ToolbarContentBuilder
@@ -76,6 +66,7 @@ struct MapEditor: View {
             Button("Redo", systemImage: "arrow.uturn.forward", action: controller.redo)
                 .disabled(!controller.canRedo)
         }
+        ToolbarItem(placement: .principal) { subjectPicker }
         ToolbarItem(placement: .topBarTrailing) {
             Button("Done", systemImage: "checkmark") { dismiss() }
         }
