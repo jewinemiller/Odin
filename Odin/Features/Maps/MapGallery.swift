@@ -109,12 +109,12 @@ private struct MapThumbnail: View {
                 if let image { Image(uiImage: image).resizable().scaledToFit() }
             }
             .mapPlateFrame()
-            .task(id: map.updatedAt) { image = await Self.render(land: map.landData, ripples: map.rippleCount, ink: map.drawingData) }
+            .task(id: map.updatedAt) { image = await Self.render(land: map.landData, ripples: map.ripples, ink: map.drawingData) }
     }
 
     /// Draws off the main thread, as large maps take a moment.
     @concurrent
-    private static func render(land: Data?, ripples: Int, ink: Data?) async -> UIImage {
+    private static func render(land: Data?, ripples: RippleStyle, ink: Data?) async -> UIImage {
         MapPage.picture(land: WorldMap.land(from: land) ?? [], ripples: ripples, ink: ink)
     }
 }

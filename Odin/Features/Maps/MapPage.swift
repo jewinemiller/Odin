@@ -13,7 +13,7 @@ enum MapPage {
     static let rippleWidth: CGFloat = 1
 
     /// A map as a small picture, with heavier lines that show at that size.
-    static func picture(land strokes: [LandStroke], ripples: Int, ink: Data?) -> UIImage {
+    static func picture(land strokes: [LandStroke], ripples: RippleStyle, ink: Data?) -> UIImage {
         let heavier: CGFloat = 2.5
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -38,9 +38,12 @@ enum MapPage {
 
             context.setLineJoin(.round)
             fill(CGPath(rect: page, transform: nil), with: .odinOcean)
-            for (index, ripple) in CoastRipples.lines(around: land, count: ripples).enumerated() {
+            let dashes = CoastRipples.dashes(gap: ripples.gap) ?? []
+            for (index, ripple) in CoastRipples.lines(around: land, spread: ripples.spread, count: ripples.count).enumerated() {
+                context.setLineDash(phase: CoastRipples.dashStart(ofLine: index), lengths: dashes)
                 line(ripple, width: rippleWidth, color: .odinRipple.opacity(CoastRipples.opacity(ofLine: index)))
             }
+            context.setLineDash(phase: 0, lengths: [])
             line(land, width: coastWidth, color: .odinInk)
             fill(land, with: .odinLand)
             inkPicture(ink, scale: 1)?.draw(in: page)
@@ -70,11 +73,14 @@ final class MapPageView: UIView {
     private let land = CAShapeLayer()
     private let strokeLand = CAShapeLayer()
 
-    /// How many of the ripple lines show.
-    var rippleCount = 0 {
-        didSet {
-            withoutAnimation {
-                for (index, ripple) in ripples.enumerated() { ripple.isHidden = index >= rippleCount }
+    /// Shows as many ripple lines as the style has, broken up by its gaps. Lines at another spread
+    /// have to be worked out and given to `showRipples`.
+    func styleRipples(_ style: RippleStyle) {
+        let dashes = CoastRipples.dashes(gap: style.gap)?.map { NSNumber(value: $0) }
+        withoutAnimation {
+            for (index, ripple) in ripples.enumerated() {
+                ripple.isHidden = index >= style.count
+                ripple.lineDashPattern = dashes
             }
         }
     }
@@ -88,6 +94,7 @@ final class MapPageView: UIView {
         layer.borderWidth = 1
         for (index, ripple) in ripples.enumerated() {
             ripple.isHidden = true
+            ripple.lineDashPhase = CoastRipples.dashStart(ofLine: index)
             addLine(ripple, width: MapPage.rippleWidth, color: .odinRipple.opacity(CoastRipples.opacity(ofLine: index)))
         }
         addFill(rippleCover, color: .odinOcean)
