@@ -19,6 +19,8 @@ extension Color {
     static let odinGoldLeaf = Color(hex: 0xE0C27A)       // ornament on dark surfaces
     static let odinEmber = Color(hex: 0x7A2E2E)          // destructive actions, warnings
     static let odinTide = Color(hex: 0x5E7F80)           // water on maps
+    static let odinOcean = Color(hex: 0x8CA3B8)          // the sea a map starts as
+    static let odinLand = Color(hex: 0xEFE3C4)           // land drawn on it
 
     init(hex: UInt32, opacity: Double = 1) {
         self.init(

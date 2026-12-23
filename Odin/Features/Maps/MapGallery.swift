@@ -1,4 +1,3 @@
-import PencilKit
 import SwiftData
 import SwiftUI
 
@@ -9,7 +8,7 @@ struct MapListView: View {
     var body: some View {
         OdinListPage(title: "Maps") {
             if world.sortedMaps.isEmpty {
-                Text("Draw the whole world, or one of its locations, with Apple Pencil or a finger.")
+                Text("Draw the lands of the whole world, or of one of its locations, with Apple Pencil or a finger.")
                     .font(.odinBody)
                     .foregroundStyle(Color.odinInkFaded)
                     .multilineTextAlignment(.center)
@@ -41,26 +40,26 @@ private struct MapGallery: View {
     let maps: [WorldMap]
 
     @Environment(\.modelContext) private var context
-    @State private var openMap: WorldMap?
+    @State private var openMap: MapCanvasController?
     @State private var pendingDelete: WorldMap?
 
     var body: some View {
         VStack(spacing: OdinMetrics.cardSpacing) {
             OdinCardGrid(minimum: 150) {
                 ForEach(maps) { map in
-                    Button { openMap = map } label: { MapCard(map: map) }
+                    Button { openMap = MapCanvasController(map: map) } label: { MapCard(map: map) }
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button("Delete Map", systemImage: "trash", role: .destructive) { pendingDelete = map }
                         }
                 }
             }
-            Button("Draw a Map") { openMap = world.addMap(of: location, context: context) }
+            Button("Draw a Map") { openMap = MapCanvasController(map: world.addMap(of: location, context: context)) }
                 .buttonStyle(.odinSecondary)
                 .frame(maxWidth: 300)
                 .frame(maxWidth: .infinity)
         }
-        .fullScreenCover(item: $openMap) { MapEditor(map: $0) }
+        .fullScreenCover(item: $openMap) { MapEditor(controller: $0) }
         .confirmationDialog(
             "Delete this map of \(pendingDelete?.title ?? "")?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -104,23 +103,18 @@ private struct MapThumbnail: View {
     @State private var image: UIImage?
 
     var body: some View {
-        Color.odinVellum
+        Color.odinOcean
             .aspectRatio(MapPage.size, contentMode: .fit)
             .overlay {
                 if let image { Image(uiImage: image).resizable().scaledToFit() }
             }
             .mapPlateFrame()
-            .task(id: map.updatedAt) { image = await Self.render(map.drawingData) }
+            .task(id: map.updatedAt) { image = await Self.render(land: map.landData, ink: map.drawingData) }
     }
 
-    /// Draws off the main thread, as large drawings take a moment.
+    /// Draws off the main thread, as large maps take a moment.
     @concurrent
-    private static func render(_ data: Data?) async -> UIImage? {
-        guard data != nil, let drawing = MapPage.drawing(from: data) else { return nil }
-        var image: UIImage?
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-            image = drawing.image(from: CGRect(origin: .zero, size: MapPage.size), scale: 1)
-        }
-        return image
+    private static func render(land: Data?, ink: Data?) async -> UIImage {
+        MapPage.picture(land: WorldMap.land(from: land) ?? [], ink: ink)
     }
 }
