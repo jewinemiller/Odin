@@ -1,43 +1,13 @@
 import SwiftUI
 
-/// Everything that can be set for a river: its width and the roughness of its banks, and its course.
-struct RiverSettings: Codable, Equatable {
-    var brush = LandBrush(width: 7, roughness: 0.4)
-    var style = RiverStyle()
-
-    private static let key = "riverSettings"
-
-    /// Those last used for a new river, kept from one map to the next.
-    static var saved: RiverSettings {
-        get {
-            guard let data = UserDefaults.standard.data(forKey: key) else { return RiverSettings() }
-            return (try? JSONDecoder().decode(RiverSettings.self, from: data)) ?? RiverSettings()
-        }
-        set {
-            var kept = newValue
-            // Which way it flows and its segments are one river's own.
-            kept.style.isReversed = false
-            kept.style.clearSegments()
-            UserDefaults.standard.set(try? JSONEncoder().encode(kept), forKey: key)
-        }
-    }
-}
-
 /// Shown over the foot of the map while the river tool is in use: what to do next, whether the
-/// settings are for the whole river or one segment of it, those settings a few at a time, and buttons
-/// to remove the selected point or a segment's settings, finish the river, drop the changes, or delete
-/// a river being edited. The width and roughness are in the strip below.
+/// settings are for the whole river (or branch) or one segment of it, how that winds and widens, and
+/// buttons to add a branch, remove the selected point or a segment's settings, finish the river, drop
+/// the changes, or delete a branch or a river being edited. The width and roughness are in the strip below.
 struct RiverControls: View {
     let controller: MapCanvasController
-    /// Of the selected segment, or of the whole river when none is.
+    /// Of the river, branch or segment the controls are for.
     @Binding var style: RiverStyle
-    @State private var group = Group.shape
-
-    /// Settings shown together, as there isn't room for all of them.
-    private enum Group: String, CaseIterable {
-        case shape = "Shape"
-        case branches = "Branches"
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -52,13 +22,12 @@ struct RiverControls: View {
             .frame(minHeight: 36)
             HStack(spacing: 12) {
                 scopePicker
-                groupPicker
-                Button("Reverse Flow", systemImage: "arrow.left.arrow.right") { style.isReversed.toggle() }
-                    .labelStyle(.iconOnly)
-                    .font(.odinHeadline)
-                    .frame(minWidth: 36, minHeight: 36)
-                    .contentShape(.rect)
-                    .disabled(isSegment || !controller.riverHasDirection)
+                iconButton("Add Branch", systemImage: "arrow.triangle.branch") { controller.changeRiver { $0.setAddingBranch(!$0.isAddingBranch) } }
+                    .foregroundStyle(river.isAddingBranch ? Color.odinGold : river.isRiver ? Color.odinForest : Color.odinInkGhost)
+                    .disabled(!river.isRiver)
+                    .accessibilityAddTraits(river.isAddingBranch ? .isSelected : [])
+                iconButton("Reverse Flow", systemImage: "arrow.left.arrow.right") { style.isReversed.toggle() }
+                    .disabled(isSegment || !river.hasDirection)
             }
             sliders
         }
@@ -73,78 +42,74 @@ struct RiverControls: View {
     @ViewBuilder
     private var actions: some View {
         if isSegment {
-            Button("Reset Segment", systemImage: "arrow.counterclockwise", action: controller.resetSegment)
+            Button("Reset Segment", systemImage: "arrow.counterclockwise") { controller.changeRiver { $0.resetSegment() } }
                 .labelStyle(.iconOnly)
-                .disabled(!controller.canResetSegment)
+                .disabled(!river.canResetSegment)
         } else {
-            Button("Remove Point", systemImage: "minus.circle", action: controller.removeSelectedPoint)
+            Button("Remove Point", systemImage: "minus.circle") { controller.changeRiver { $0.removePoint() } }
                 .labelStyle(.iconOnly)
-                .disabled(!controller.canRemovePoint)
+                .disabled(!river.canRemovePoint)
         }
-        if controller.isEditingRiver {
-            Button("Delete River", systemImage: "trash", role: .destructive, action: controller.deleteRiver)
-                .labelStyle(.iconOnly)
-                .foregroundStyle(Color.odinEmber)
+        if river.isBranch {
+            deleteButton("Delete Branch") { controller.changeRiver { $0.deleteBranch() } }
+        } else if !river.isNew {
+            deleteButton("Delete River", action: controller.deleteRiver)
         }
         Button("Cancel", action: controller.cancelRiver)
-            .disabled(pointCount == 0)
+            .disabled(river.isEmpty)
         Button("Finish", action: controller.finishRiver)
             .bold()
-            .disabled(pointCount < 2)
+            .disabled(!river.isRiver)
+    }
+
+    private func deleteButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: "trash", role: .destructive, action: action)
+            .labelStyle(.iconOnly)
+            .foregroundStyle(Color.odinEmber)
+    }
+
+    private func iconButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .font(.odinHeadline)
+            .frame(minWidth: 40, minHeight: 36)
+            .contentShape(.rect)
     }
 
     private var scopePicker: some View {
         Picker("Settings For", selection: scope) {
-            Text("River").tag(false)
+            Text(river.isBranch ? "Branch" : "River").tag(false)
             Text("Segment").tag(true)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .disabled(!controller.canSelectSegments)
-    }
-
-    private var groupPicker: some View {
-        Picker("Settings", selection: $group) {
-            ForEach(Group.allCases, id: \.self) { Text($0.rawValue) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        .disabled(!river.isRiver)
     }
 
     private var scope: Binding<Bool> {
-        Binding { isSegment } set: { $0 ? controller.selectAnySegment() : controller.selectSegment(nil) }
+        Binding { isSegment } set: { isOn in
+            controller.changeRiver { isOn ? $0.selectAnySegment() : $0.select(segment: nil) }
+        }
     }
 
     private var sliders: some View {
         HStack(spacing: 12) {
-            switch group {
-            case .shape:
-                slider("Meander", \.meander, in: RiverStyle.meanders)
-                slider("Widening", \.widening, in: RiverStyle.widenings)
-                slider("Widening Speed", \.wideningSpeed)
-                    .disabled(style.widening == 0)
-            case .branches:
-                slider("Tributaries", \.tributaries)
-                slider("Tributary Length", \.tributaryLength)
-                    .disabled(style.tributaries == 0)
-                // Only the river as a whole has a mouth.
-                slider("Delta", \.delta)
-                    .disabled(isSegment)
-            }
+            MapSlider(title: "Meander", value: $style.meander, range: RiverStyle.meanders, minWidth: 90)
+            MapSlider(title: "Widening", value: $style.widening, range: RiverStyle.widenings, minWidth: 90)
+            MapSlider(title: "Widening Speed", value: $style.wideningSpeed, range: 0...1, minWidth: 90)
+                .disabled(style.widening == 0)
         }
     }
 
-    private func slider(_ title: String, _ setting: WritableKeyPath<RiverStyle, Double>, in range: ClosedRange<Double> = 0...1) -> some View {
-        MapSlider(title: title, value: $style[dynamicMember: setting], range: range, minWidth: 90)
-    }
+    private var river: RiverDraft { controller.river }
 
-    private var isSegment: Bool { controller.selectedSegment != nil }
-
-    private var pointCount: Int { controller.riverPoints.count }
+    private var isSegment: Bool { river.segment != nil }
 
     private var hint: String {
+        if river.isAddingBranch { return "Drag from the river to where the branch ends, or just tap the river." }
         if isSegment { return "Tap a stretch of the river to change just that part." }
-        return switch pointCount {
+        if river.isBranch { return "Drag points to reshape the branch. Tap the river to go back to it." }
+        return switch river.points.count {
         case 0: "Tap where a new river starts, or tap a river to change it."
         case 1: "Tap where it goes next."
         default: "Drag points or the river to reshape it. Tap a point to select it."
