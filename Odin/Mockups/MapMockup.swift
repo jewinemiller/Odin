@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Map drawing: canvas in the middle, tools at hand, layers and selection to the side.
 struct MapMockup: View {
-    @State private var tool: MapTool = .settlement
+    @State private var tool: MockMapTool = .settlement
     @State private var brushSize: Double = 0.4
 
     var body: some View {
@@ -76,7 +76,7 @@ struct MapMockup: View {
 
 // MARK: - Tools
 
-enum MapTool: String, CaseIterable, Identifiable {
+enum MockMapTool: String, CaseIterable, Identifiable {
     case pen, brush, mountain, forest, settlement, road, label, eraser
 
     var id: String { rawValue }
@@ -109,7 +109,7 @@ enum MapTool: String, CaseIterable, Identifiable {
 }
 
 private struct ToolTray: View {
-    @Binding var selection: MapTool
+    @Binding var selection: MockMapTool
     let axis: Axis
 
     var body: some View {
@@ -117,7 +117,7 @@ private struct ToolTray: View {
             ? AnyLayout(HStackLayout(spacing: 4))
             : AnyLayout(VStackLayout(spacing: 4))
         layout {
-            ForEach(MapTool.allCases) { tool in
+            ForEach(MockMapTool.allCases) { tool in
                 button(for: tool)
             }
         }
@@ -130,7 +130,7 @@ private struct ToolTray: View {
         .shadow(color: Color.odinInk.opacity(0.12), radius: 10, y: 4)
     }
 
-    private func button(for tool: MapTool) -> some View {
+    private func button(for tool: MockMapTool) -> some View {
         let isOn = tool == selection
         return Button { selection = tool } label: {
             Image(systemName: tool.systemImage)
@@ -185,7 +185,7 @@ private struct LayersPanel: View {
 }
 
 private struct BrushPanel: View {
-    let tool: MapTool
+    let tool: MockMapTool
     @Binding var brushSize: Double
     let isCompact: Bool
 

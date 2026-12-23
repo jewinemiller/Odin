@@ -4,6 +4,18 @@ import SwiftUI
 enum MapMode: String, CaseIterable {
     case pan = "Pan"
     case draw = "Draw"
+
+    var systemImage: String {
+        switch self {
+        case .pan: "hand.raised"
+        case .draw: "pencil"
+        }
+    }
+}
+
+/// What drawing puts on a map.
+enum MapTool: String, CaseIterable {
+    case land = "Landmass Brush"
 }
 
 /// Holds a map's land while it's being edited: adds strokes, undoes them, and saves once drawing

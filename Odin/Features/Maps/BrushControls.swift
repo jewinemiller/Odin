@@ -1,21 +1,26 @@
 import SwiftUI
 
-/// The strip under a map: whether dragging pans or draws, and the land brush's settings. It stays
+/// The strip under a map: whether dragging pans or draws, the tools, and the brush's settings. It stays
 /// the same height in both modes, so switching never resizes the map.
 struct BrushControls: View {
     @Binding var mode: MapMode
+    @Binding var tool: MapTool
     @Binding var brush: LandBrush
     /// Whether a slider is being dragged.
     @Binding var isAdjusting: Bool
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 16) {
+        HStack(spacing: 12) {
             Picker("Mode", selection: $mode) {
-                ForEach(MapMode.allCases, id: \.self) { Text($0.rawValue) }
+                ForEach(MapMode.allCases, id: \.self) { mode in
+                    Image(systemName: mode.systemImage)
+                        .accessibilityLabel(mode.rawValue)
+                }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 124)
+            .frame(width: 92)
+            ForEach(MapTool.allCases, id: \.self, content: toolButton)
             Group {
                 slider("Brush Size", value: $brush.width, in: LandBrush.widths)
                 slider("Roughness", value: $brush.roughness, in: 0...1)
@@ -30,6 +35,19 @@ struct BrushControls: View {
         .overlay(alignment: .top) { OdinHairline() }
     }
 
+    /// Picking a tool also starts drawing with it.
+    private func toolButton(_ choice: MapTool) -> some View {
+        Button {
+            tool = choice
+            mode = .draw
+        } label: {
+            MapToolIcon(tool: choice, isSelected: tool == choice)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(choice.rawValue)
+        .accessibilityAddTraits(tool == choice ? .isSelected : [])
+    }
+
     private func slider(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
@@ -42,8 +60,47 @@ struct BrushControls: View {
     }
 }
 
-/// A dab of land as the brush would draw it, at its size on the map.
+/// A tool as a small tile of map, ringed when it's the one in use.
+private struct MapToolIcon: View {
+    let tool: MapTool
+    let isSelected: Bool
+
+    private static let shape = RoundedRectangle(cornerRadius: 8)
+
+    var body: some View {
+        picture
+            .frame(width: 40, height: 40)
+            .background(Color.odinOcean)
+            .clipShape(Self.shape)
+            .overlay {
+                Self.shape.strokeBorder(isSelected ? Color.odinForest : Color.odinInkGhost, lineWidth: isSelected ? 2.5 : 1)
+            }
+            .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private var picture: some View {
+        switch tool {
+        case .land: LandDab(brush: LandBrush(width: 24, roughness: 0.7), zoom: 1)
+        }
+    }
+}
+
+/// The brush's mark at its size on the map, shown over it while the brush is being changed.
 struct BrushPreview: View {
+    let brush: LandBrush
+    let zoom: CGFloat
+
+    var body: some View {
+        LandDab(brush: brush, zoom: zoom)
+            .shadow(color: .odinInk.opacity(0.35), radius: 8)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A dab of land as the brush draws it.
+private struct LandDab: View {
     let brush: LandBrush
     let zoom: CGFloat
 
@@ -59,8 +116,5 @@ struct BrushPreview: View {
             context.stroke(land, with: .color(.odinInk), style: StrokeStyle(lineWidth: MapPage.coastWidth, lineJoin: .round))
             context.fill(land, with: .color(.odinLand))
         }
-        .shadow(color: .odinInk.opacity(0.35), radius: 8)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
