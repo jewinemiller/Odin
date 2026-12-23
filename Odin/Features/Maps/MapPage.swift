@@ -75,6 +75,7 @@ final class MapPageView: UIView {
     /// The points set for a river under way, and the path through them.
     private let waypointPath = CAShapeLayer()
     private let waypointDots = CAShapeLayer()
+    private let selectedDot = CAShapeLayer()
 
     /// Shows as many ripple lines as the style has, broken up by its gaps. Lines at another spread
     /// have to be worked out and given to `showRipples`.
@@ -108,9 +109,10 @@ final class MapPageView: UIView {
         addLine(waypointPath, width: 1, color: .odinEmber)
         addFill(waypointDots, color: .odinEmber)
         waypointDots.strokeColor = UIColor(Color.odinVellum).cgColor
+        addFill(selectedDot, color: .odinGoldLeaf)
+        selectedDot.strokeColor = UIColor(Color.odinEmber).cgColor
         // Above any pen strokes, which are a view of their own.
-        waypointPath.zPosition = 1
-        waypointDots.zPosition = 1
+        for mark in [waypointPath, waypointDots, selectedDot] { mark.zPosition = 1 }
         guard let picture = MapPage.inkPicture(ink, scale: 3) else { return }
         let inkView = UIImageView(image: picture)
         inkView.frame = bounds
@@ -160,21 +162,27 @@ final class MapPageView: UIView {
         }
     }
 
-    /// Marks the points set for a river, the same size on screen at any zoom.
-    func showWaypoints(_ points: [CGPoint], zoom: CGFloat) {
+    /// Marks the points set for a river, and the one selected, the same size on screen at any zoom.
+    func showWaypoints(_ points: [CGPoint], selected: Int?, zoom: CGFloat) {
         let path = CGMutablePath()
         if points.count > 1 { path.addLines(between: points) }
         let dots = CGMutablePath()
-        let radius = 6 / zoom
-        for point in points {
-            dots.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+        let selectedPath = CGMutablePath()
+
+        func addDot(at point: CGPoint, radius: CGFloat, to path: CGMutablePath) {
+            path.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
         }
+
+        for (index, point) in points.enumerated() where index != selected { addDot(at: point, radius: 6 / zoom, to: dots) }
+        if let selected, points.indices.contains(selected) { addDot(at: points[selected], radius: 8 / zoom, to: selectedPath) }
         withoutAnimation {
             waypointPath.path = path
             waypointPath.lineWidth = 1 / zoom
             waypointPath.lineDashPattern = [NSNumber(value: 4 / zoom), NSNumber(value: 4 / zoom)]
             waypointDots.path = dots
             waypointDots.lineWidth = 1.5 / zoom
+            selectedDot.path = selectedPath
+            selectedDot.lineWidth = 2.5 / zoom
         }
     }
 
