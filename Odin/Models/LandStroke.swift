@@ -25,6 +25,12 @@ struct RiverStyle: Codable, Equatable, Sendable {
     var widening = 0.0
     /// From 0, widening steadily all along the segment, to 1, suddenly at its end.
     var wideningSpeed = 0.0
+    /// From 0, no streams joining it, to 1, as many as fit.
+    var tributaries = 0.0
+    /// From 0, short, to 1, long.
+    var tributaryLength = 0.4
+    /// From 0, a single mouth, to 1, a wide fan of channels.
+    var delta = 0.0
     /// Whether it flows to the first point set for it rather than from it.
     var isReversed = false
     /// Picks this river's bends from all it could have, so they hold still while it's adjusted.
@@ -42,10 +48,16 @@ struct RiverSegment: Codable, Equatable, Sendable {
     var meander: Double?
     var widening: Double?
     var wideningSpeed: Double?
+    var tributaries: Double?
+    var tributaryLength: Double?
     /// Picks the segment's own bends. The two halves of a split segment share it, and so stay one run.
     var seed: Int?
 
-    var isPlain: Bool { width == nil && roughness == nil && meander == nil && widening == nil && wideningSpeed == nil }
+    var isPlain: Bool {
+        var settings = self
+        settings.seed = nil
+        return settings == RiverSegment()
+    }
 }
 
 extension RiverStyle {
@@ -57,11 +69,16 @@ extension RiverStyle {
             meander: try saved.decode(Double.self, forKey: .meander),
             widening: try saved.decodeIfPresent(Double.self, forKey: .widening) ?? 0,
             wideningSpeed: try saved.decodeIfPresent(Double.self, forKey: .wideningSpeed) ?? 0,
+            tributaries: try saved.decodeIfPresent(Double.self, forKey: .tributaries) ?? 0,
+            tributaryLength: try saved.decodeIfPresent(Double.self, forKey: .tributaryLength) ?? 0.4,
+            delta: try saved.decodeIfPresent(Double.self, forKey: .delta) ?? 0,
             isReversed: try saved.decodeIfPresent(Bool.self, forKey: .isReversed) ?? false,
             seed: try saved.decode(Int.self, forKey: .seed),
             segments: try saved.decodeIfPresent([RiverSegment].self, forKey: .segments) ?? []
         )
     }
+
+    var hasBranches: Bool { delta > 0 || tributaries > 0 || segments.contains { ($0.tributaries ?? 0) > 0 } }
 
     func segment(_ index: Int) -> RiverSegment {
         segments.indices.contains(index) ? segments[index] : RiverSegment()

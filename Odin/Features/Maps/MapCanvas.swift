@@ -238,6 +238,8 @@ final class MapCanvasController: Identifiable {
             shown.brush.width = segment.width ?? river.brush.width
             shown.brush.roughness = segment.roughness ?? river.brush.roughness
             shown.style.meander = segment.meander ?? river.style.meander
+            shown.style.tributaries = segment.tributaries ?? river.style.tributaries
+            shown.style.tributaryLength = segment.tributaryLength ?? river.style.tributaryLength
             return shown
         }
         set {
@@ -251,6 +253,8 @@ final class MapCanvasController: Identifiable {
                 if newValue.style.meander != old.style.meander { segment.meander = newValue.style.meander }
                 if newValue.style.widening != old.style.widening { segment.widening = newValue.style.widening }
                 if newValue.style.wideningSpeed != old.style.wideningSpeed { segment.wideningSpeed = newValue.style.wideningSpeed }
+                if newValue.style.tributaries != old.style.tributaries { segment.tributaries = newValue.style.tributaries }
+                if newValue.style.tributaryLength != old.style.tributaryLength { segment.tributaryLength = newValue.style.tributaryLength }
                 segment.seed = segment.seed ?? Self.newRiverSeed()
             }
             changeRiverSettings(to: changed)
@@ -275,7 +279,10 @@ final class MapCanvasController: Identifiable {
     }
 
     /// Whether it makes any difference which way the river flows.
-    var riverWidens: Bool { (0..<segmentCount).contains { river.style.widening(ofSegment: $0, of: segmentCount) > 0 } }
+    var riverHasDirection: Bool {
+        guard segmentCount > 0 else { return false }
+        return river.style.hasBranches || (0..<segmentCount).contains { river.style.widening(ofSegment: $0, of: segmentCount) > 0 }
+    }
 
     var canSelectSegments: Bool { riverPoints.count > 1 }
 
@@ -391,7 +398,7 @@ final class MapCanvasController: Identifiable {
         guard let strokes, let land = canvas?.land else { return nil }
         var found: (index: Int, distance: CGFloat)?
         for (index, stroke) in strokes.enumerated() where stroke.river != nil {
-            let distances = stroke.course.map { (point: $0.point, distance: max(hypot($0.point.x - place.x, $0.point.y - place.y) - $0.brush.width / 2, 0)) }
+            let distances = stroke.channels.joined().map { (point: $0.point, distance: max(hypot($0.point.x - place.x, $0.point.y - place.y) - $0.brush.width / 2, 0)) }
             guard let nearest = distances.min(by: { $0.distance < $1.distance }) else { continue }
             // Land drawn over a river hides it. Of rivers that cross, the latest is picked.
             guard nearest.distance < reach, nearest.distance <= found?.distance ?? reach, !land.contains(nearest.point) else { continue }

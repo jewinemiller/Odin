@@ -24,13 +24,20 @@ struct RiverSettings: Codable, Equatable {
 }
 
 /// Shown over the foot of the map while the river tool is in use: what to do next, whether the
-/// settings are for the whole river or one segment of it, how that winds and widens, and buttons to
-/// remove the selected point or a segment's settings, finish the river, drop the changes, or delete
+/// settings are for the whole river or one segment of it, those settings a few at a time, and buttons
+/// to remove the selected point or a segment's settings, finish the river, drop the changes, or delete
 /// a river being edited. The width and roughness are in the strip below.
 struct RiverControls: View {
     let controller: MapCanvasController
     /// Of the selected segment, or of the whole river when none is.
     @Binding var style: RiverStyle
+    @State private var group = Group.shape
+
+    /// Settings shown together, as there isn't room for all of them.
+    private enum Group: String, CaseIterable {
+        case shape = "Shape"
+        case branches = "Branches"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -45,12 +52,13 @@ struct RiverControls: View {
             .frame(minHeight: 36)
             HStack(spacing: 12) {
                 scopePicker
+                groupPicker
                 Button("Reverse Flow", systemImage: "arrow.left.arrow.right") { style.isReversed.toggle() }
                     .labelStyle(.iconOnly)
                     .font(.odinHeadline)
-                    .frame(minWidth: 44, minHeight: 36)
+                    .frame(minWidth: 36, minHeight: 36)
                     .contentShape(.rect)
-                    .disabled(isSegment || !controller.riverWidens)
+                    .disabled(isSegment || !controller.riverHasDirection)
             }
             sliders
         }
@@ -87,12 +95,20 @@ struct RiverControls: View {
 
     private var scopePicker: some View {
         Picker("Settings For", selection: scope) {
-            Text("Whole River").tag(false)
+            Text("River").tag(false)
             Text("Segment").tag(true)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .disabled(!controller.canSelectSegments)
+    }
+
+    private var groupPicker: some View {
+        Picker("Settings", selection: $group) {
+            ForEach(Group.allCases, id: \.self) { Text($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 
     private var scope: Binding<Bool> {
@@ -101,11 +117,25 @@ struct RiverControls: View {
 
     private var sliders: some View {
         HStack(spacing: 12) {
-            MapSlider(title: "Meander", value: $style.meander, range: RiverStyle.meanders, minWidth: 90)
-            MapSlider(title: "Widening", value: $style.widening, range: RiverStyle.widenings, minWidth: 90)
-            MapSlider(title: "Widening Speed", value: $style.wideningSpeed, range: 0...1, minWidth: 90)
-                .disabled(style.widening == 0)
+            switch group {
+            case .shape:
+                slider("Meander", \.meander, in: RiverStyle.meanders)
+                slider("Widening", \.widening, in: RiverStyle.widenings)
+                slider("Widening Speed", \.wideningSpeed)
+                    .disabled(style.widening == 0)
+            case .branches:
+                slider("Tributaries", \.tributaries)
+                slider("Tributary Length", \.tributaryLength)
+                    .disabled(style.tributaries == 0)
+                // Only the river as a whole has a mouth.
+                slider("Delta", \.delta)
+                    .disabled(isSegment)
+            }
         }
+    }
+
+    private func slider(_ title: String, _ setting: WritableKeyPath<RiverStyle, Double>, in range: ClosedRange<Double> = 0...1) -> some View {
+        MapSlider(title: title, value: $style[dynamicMember: setting], range: range, minWidth: 90)
     }
 
     private var isSegment: Bool { controller.selectedSegment != nil }

@@ -15,7 +15,13 @@ enum RiverBanks {
     }
 
     /// The outline of a river's water. Its pieces overlap, so fill it with the winding rule.
-    static func outline(along course: [RiverPlace], brush: LandBrush) -> CGPath {
+    static func outline(of channels: [[RiverPlace]], brush: LandBrush) -> CGPath {
+        let outline = CGMutablePath()
+        for channel in channels { outline.addPath(self.outline(along: channel, brush: brush)) }
+        return outline
+    }
+
+    private static func outline(along course: [RiverPlace], brush: LandBrush) -> CGPath {
         let outline = CGMutablePath()
         let widest = course.map(\.brush.width).max() ?? brush.width
         let sections = course.indices.map { section(at: $0, of: course) }
