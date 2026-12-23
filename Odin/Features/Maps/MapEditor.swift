@@ -1,21 +1,36 @@
 import SwiftUI
 
-/// The map drawing screen: a canvas filling the screen under a bar saying what the map is of, with
-/// the system drawing tools floating over it. Saves as you draw. Present it full screen, where no
-/// back swipe competes with drawing.
+/// The map drawing screen: the map between a bar saying what it's of and the brush controls. Saves
+/// as you draw. Present it full screen, where no back swipe competes with drawing.
 ///
 /// The bar is a plain view, not a navigation bar: that watches the canvas scroll and can resize it
 /// in response, which fits the page again, which scrolls it, without end.
 struct MapEditor: View {
-    @Bindable var map: WorldMap
+    let controller: MapCanvasController
+    @Bindable private var map: WorldMap
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @State private var controller: MapCanvasController
+    @State private var mode: MapMode
+    @State private var isAdjustingBrush = false
+    // Kept from one map to the next.
+    @AppStorage("landBrushWidth") private var brushWidth = LandBrush().width
+    @AppStorage("landBrushRoughness") private var brushRoughness = LandBrush().roughness
 
-    init(map: WorldMap) {
-        self.map = map
-        _controller = State(initialValue: MapCanvasController(map: map))
+    /// A blank map opens ready to draw, any other ready to look around.
+    init(controller: MapCanvasController) {
+        self.controller = controller
+        map = controller.map
+        _mode = State(initialValue: controller.isBlank ? .draw : .pan)
+    }
+
+    private var brush: Binding<LandBrush> {
+        Binding {
+            LandBrush(width: brushWidth, roughness: brushRoughness)
+        } set: {
+            brushWidth = $0.width
+            brushRoughness = $0.roughness
+        }
     }
 
     var body: some View {
@@ -23,7 +38,8 @@ struct MapEditor: View {
             bar
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea(edges: [.horizontal, .bottom])
+                .ignoresSafeArea(edges: .horizontal)
+            BrushControls(mode: $mode, brush: brush, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)
@@ -35,11 +51,15 @@ struct MapEditor: View {
 
     @ViewBuilder
     private var canvas: some View {
-        if controller.openedDrawing != nil {
-            MapCanvas(controller: controller)
+        if controller.strokes != nil {
+            MapCanvas(controller: controller, mode: mode, brush: brush.wrappedValue)
                 .accessibilityLabel("Map of \(map.title)")
+                .overlay {
+                    if isAdjustingBrush { BrushPreview(brush: brush.wrappedValue, zoom: controller.zoom) }
+                }
+                .clipped()
         } else {
-            Text("This map can't be opened. It may have been drawn with a newer version of iOS.")
+            Text("This map can't be opened. It may have been drawn with a newer version of Odin.")
                 .font(.odinBody)
                 .foregroundStyle(Color.odinInkFaded)
                 .multilineTextAlignment(.center)

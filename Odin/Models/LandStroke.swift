@@ -1,0 +1,42 @@
+import CoreGraphics
+import Foundation
+
+/// How the land brush draws: how wide, and how jagged a coast it leaves.
+struct LandBrush: Codable, Equatable, Sendable {
+    static let widths: ClosedRange<Double> = 6...160
+
+    /// In the map page's points.
+    var width: Double = 50
+    /// From 0, a smooth coast, to 1, the most jagged.
+    var roughness: Double = 0.5
+}
+
+/// One stroke of the land brush. Only its path and brush are saved; the coast is worked out from
+/// them by `Coastline`, always the same way.
+struct LandStroke: Codable, Equatable, Sendable {
+    var brush: LandBrush
+    /// Where the middle of the brush went, in the map page's points.
+    private(set) var points: [CGPoint] = []
+
+    /// Adds a point, skipping any too close to the last to matter.
+    mutating func add(_ point: CGPoint) {
+        let spacing = max(brush.width * 0.05, 1)
+        if let last = points.last, hypot(point.x - last.x, point.y - last.y) < spacing { return }
+        // Hundredths are finer than can be seen, and keep the saved map small.
+        points.append(CGPoint(x: (point.x * 100).rounded() / 100, y: (point.y * 100).rounded() / 100))
+    }
+}
+
+extension WorldMap {
+    /// The land in `data` (none when nil), or nil when the data can't be read.
+    static func land(from data: Data?) -> [LandStroke]? {
+        guard let data else { return [] }
+        return try? JSONDecoder().decode([LandStroke].self, from: data)
+    }
+
+    /// Saves the map's land; with none left it counts as never drawn.
+    func setLand(_ strokes: [LandStroke]) {
+        landData = strokes.isEmpty ? nil : try? JSONEncoder().encode(strokes)
+        updatedAt = Date()
+    }
+}

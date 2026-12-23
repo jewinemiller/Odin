@@ -5,11 +5,13 @@ import SwiftData
 @Model
 final class WorldMap {
     var id: UUID = UUID()
-    /// The strokes, as `PKDrawing` data; nil until something is drawn. Stored as a file beside the
-    /// store (and an asset in iCloud), since drawings grow large.
+    /// The land, as `LandStroke`s; nil until some is drawn. Read it with `land(from:)` and change it
+    /// with `setLand`. Stored as a file beside the store (and an asset in iCloud), since it grows large.
+    @Attribute(.externalStorage) var landData: Data?
+    /// Pen strokes from the first version of maps, as `PKDrawing` data. Still shown, never added to.
     @Attribute(.externalStorage) var drawingData: Data?
     var createdAt: Date = Date()
-    /// When the drawing last changed; thumbnails redraw when it does.
+    /// When the land last changed; thumbnails redraw when it does.
     var updatedAt: Date = Date()
 
     var world: World?
