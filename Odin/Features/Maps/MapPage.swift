@@ -72,6 +72,9 @@ final class MapPageView: UIView {
     private let strokeCoast = CAShapeLayer()
     private let land = CAShapeLayer()
     private let strokeLand = CAShapeLayer()
+    /// The points set for a river under way, and the path through them.
+    private let waypointPath = CAShapeLayer()
+    private let waypointDots = CAShapeLayer()
 
     /// Shows as many ripple lines as the style has, broken up by its gaps. Lines at another spread
     /// have to be worked out and given to `showRipples`.
@@ -102,6 +105,12 @@ final class MapPageView: UIView {
         addLine(strokeCoast, width: MapPage.coastWidth, color: .odinInk)
         addFill(land, color: .odinLand)
         addFill(strokeLand, color: .odinLand)
+        addLine(waypointPath, width: 1, color: .odinEmber)
+        addFill(waypointDots, color: .odinEmber)
+        waypointDots.strokeColor = UIColor(Color.odinVellum).cgColor
+        // Above any pen strokes, which are a view of their own.
+        waypointPath.zPosition = 1
+        waypointDots.zPosition = 1
         guard let picture = MapPage.inkPicture(ink, scale: 3) else { return }
         let inkView = UIImageView(image: picture)
         inkView.frame = bounds
@@ -148,6 +157,24 @@ final class MapPageView: UIView {
         withoutAnimation {
             strokeCoast.path = path
             strokeLand.path = path
+        }
+    }
+
+    /// Marks the points set for a river, the same size on screen at any zoom.
+    func showWaypoints(_ points: [CGPoint], zoom: CGFloat) {
+        let path = CGMutablePath()
+        if points.count > 1 { path.addLines(between: points) }
+        let dots = CGMutablePath()
+        let radius = 6 / zoom
+        for point in points {
+            dots.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+        }
+        withoutAnimation {
+            waypointPath.path = path
+            waypointPath.lineWidth = 1 / zoom
+            waypointPath.lineDashPattern = [NSNumber(value: 4 / zoom), NSNumber(value: 4 / zoom)]
+            waypointDots.path = dots
+            waypointDots.lineWidth = 1.5 / zoom
         }
     }
 

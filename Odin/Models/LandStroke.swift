@@ -11,18 +11,44 @@ struct LandBrush: Codable, Equatable, Sendable {
     var roughness: Double = 0.5
 }
 
-/// One stroke of the land brush or the eraser. Only its path and brush are saved; the coast is worked out from
+/// How a river finds its way between the points set for it. Its width and the roughness of its
+/// banks are its stroke's brush.
+struct RiverStyle: Codable, Equatable, Sendable {
+    static let widths: ClosedRange<Double> = 2...40
+
+    /// From 0, following its path closely, to 1, looping back on itself and leaving oxbow lakes.
+    var meander = 0.4
+    /// How far it strays from the path set for it, from 0 to 1.
+    var deviation = 0.3
+    /// Picks this river's bends from all it could have, so they hold still while it's adjusted.
+    var seed = 0
+}
+
+/// One stroke of the land brush or the eraser, or a river. Only its path and brush are saved; the coast is worked out from
 /// them by `Coastline`, always the same way.
 struct LandStroke: Codable, Equatable, Sendable {
     var brush: LandBrush
-    /// Where the middle of the brush went, in the map page's points.
+    /// Where the middle of the brush went, or the points a river was set to pass, in the map page's points.
     private(set) var points: [CGPoint] = []
     /// Nil on strokes saved before there was an eraser.
     private var erases: Bool?
+    /// Set when it's a river, which cuts through the land.
+    private(set) var river: RiverStyle?
 
     init(brush: LandBrush, isEraser: Bool = false) {
         self.brush = brush
         erases = isEraser
+    }
+
+    init(brush: LandBrush, points: [CGPoint]) {
+        self.init(brush: brush)
+        points.forEach { add($0) }
+    }
+
+    init(river: RiverStyle, brush: LandBrush, through points: [CGPoint]) {
+        self.init(brush: brush, points: points)
+        self.river = river
+        erases = true
     }
 
     /// Whether it takes land away rather than adding it.

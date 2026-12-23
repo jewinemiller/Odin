@@ -1,22 +1,25 @@
 import SwiftUI
 
-/// The strip under a map: whether dragging pans or draws, the tools, the brush's settings, and undo and redo. It stays
-/// the same height in both modes, so switching never resizes the map.
+/// The strip under a map: whether dragging pans or draws, the tools, the settings of the one in use,
+/// and undo and redo. It stays the same height whatever is in use, so switching never resizes the map.
 struct BrushControls: View {
     let controller: MapCanvasController
     @Binding var mode: MapMode
     @Binding var tool: MapTool
+    /// The brush of the land brush and the eraser.
     @Binding var brush: LandBrush
-    /// Whether a slider is being dragged.
+    /// The brush of the river tool.
+    @Binding var riverBrush: LandBrush
+    /// Whether one of the brush's sliders is being dragged.
     @Binding var isAdjusting: Bool
 
     var body: some View {
-        // One row where there's room for it, otherwise the sliders go beneath the tools.
+        // One row where there's room for it, otherwise the sliders go above the tools.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) { tools; sliders; history }
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) { tools; Spacer(minLength: 0); history }
                 sliders
+                HStack(spacing: 8) { tools; Spacer(minLength: 0); history }
             }
         }
         .frame(maxWidth: 720)
@@ -27,7 +30,7 @@ struct BrushControls: View {
     }
 
     private var tools: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Picker("Mode", selection: $mode) {
                 ForEach(MapMode.allCases, id: \.self) { mode in
                     Image(systemName: mode.systemImage)
@@ -42,7 +45,7 @@ struct BrushControls: View {
     }
 
     private var history: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             MapButton(title: "Undo", systemImage: "arrow.uturn.backward", action: controller.undo)
                 .disabled(!controller.canUndo)
             MapButton(title: "Redo", systemImage: "arrow.uturn.forward", action: controller.redo)
@@ -52,8 +55,13 @@ struct BrushControls: View {
 
     private var sliders: some View {
         HStack(spacing: 16) {
-            slider("Brush Size", value: $brush.width, in: LandBrush.widths)
-            slider("Roughness", value: $brush.roughness, in: 0...1)
+            if tool == .river {
+                MapSlider(title: "River Width", value: $riverBrush.width, range: RiverStyle.widths)
+                MapSlider(title: "Bank Roughness", value: $riverBrush.roughness, range: 0...1)
+            } else {
+                MapSlider(title: "Brush Size", value: $brush.width, range: LandBrush.widths) { isAdjusting = $0 }
+                MapSlider(title: "Roughness", value: $brush.roughness, range: 0...1) { isAdjusting = $0 }
+            }
         }
         .disabled(mode == .pan)
         .opacity(mode == .pan ? 0.4 : 1)
@@ -71,15 +79,23 @@ struct BrushControls: View {
         .accessibilityLabel(choice.rawValue)
         .accessibilityAddTraits(tool == choice ? .isSelected : [])
     }
+}
 
-    private func slider(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+/// A slider with its name above it, for the settings around a map.
+struct MapSlider: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var onEditingChanged: (Bool) -> Void = { _ in }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.odinCaption)
                 .foregroundStyle(Color.odinInkFaded)
                 .lineLimit(1)
                 .accessibilityHidden(true)
-            Slider(value: value, in: range) { Text(title) } onEditingChanged: { isAdjusting = $0 }
+            Slider(value: $value, in: range) { Text(title) } onEditingChanged: { onEditingChanged($0) }
         }
         .frame(minWidth: 130, idealWidth: 130)
     }
@@ -109,10 +125,16 @@ private struct MapToolIcon: View {
         case .land:
             LandDab(brush: LandBrush(width: 24, roughness: 0.7), zoom: 1)
         case .eraser:
-            Image(systemName: "eraser")
-                .font(.title3)
-                .foregroundStyle(Color.odinInk)
+            symbol("eraser")
+        case .river:
+            symbol("point.topleft.down.to.point.bottomright.curvepath")
         }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.title3)
+            .foregroundStyle(Color.odinInk)
     }
 }
 
