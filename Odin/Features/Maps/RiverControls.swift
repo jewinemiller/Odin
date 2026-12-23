@@ -1,24 +1,40 @@
 import SwiftUI
 
 /// Everything that can be set for a river: its width and the roughness of its banks, and its course.
-struct RiverSettings: Equatable {
+struct RiverSettings: Codable, Equatable {
     var brush = LandBrush(width: 7, roughness: 0.4)
     var style = RiverStyle()
+
+    private static let key = "riverSettings"
+
+    /// Those last used for a new river, kept from one map to the next.
+    static var saved: RiverSettings {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: key) else { return RiverSettings() }
+            return (try? JSONDecoder().decode(RiverSettings.self, from: data)) ?? RiverSettings()
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
+    }
 }
 
 /// Shown over the foot of the map while the river tool is in use: what to do next, how the river
-/// winds, and buttons to finish or drop it. The river's width and roughness are in the strip below.
+/// winds, and buttons to finish it, drop the changes, or delete a river being edited. The river's width and roughness are in the strip below.
 struct RiverControls: View {
     let controller: MapCanvasController
     @Binding var style: RiverStyle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 20) {
+            HStack(spacing: 18) {
                 Text(hint)
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if controller.isEditingRiver {
+                    Button("Delete River", systemImage: "trash", role: .destructive, action: controller.deleteRiver)
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Color.odinEmber)
+                }
                 Button("Cancel", action: controller.cancelRiver)
                     .disabled(pointCount == 0)
                 Button("Finish", action: controller.finishRiver)
@@ -41,9 +57,9 @@ struct RiverControls: View {
 
     private var hint: String {
         switch pointCount {
-        case 0: "Tap where the river starts, then points along its path."
+        case 0: "Tap where a new river starts, or tap a river to change it."
         case 1: "Tap where it goes next."
-        default: "Tap to add points, or drag one to move it."
+        default: "Drag points or the river itself to reshape it. Tap beyond it to go on."
         }
     }
 }
