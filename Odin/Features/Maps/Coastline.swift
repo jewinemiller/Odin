@@ -70,17 +70,18 @@ enum Coastline {
     /// How far apart the points of a coast are.
     static func step(for brush: LandBrush) -> Double { min(max(brush.width * 0.03, 0.7), 1.8) }
 
-    /// Splits a path of straight lines into short steps and moves each one by the noise, or by
-    /// only part of it where `strength` is under 1.
-    static func roughen(_ path: CGPath, brush: LandBrush, strength: (CGPoint) -> Double = { _ in 1 }) -> CGPath {
-        guard brush.roughness > 0 else { return path }
-        let noise = CoastNoise(brush: brush)
+    /// Splits a path of straight lines into short steps and moves each one by the noise. A river
+    /// changes along its length: `local` gives its brush at each place, no wider than `widest`.
+    static func roughen(_ path: CGPath, brush: LandBrush, widest: Double? = nil, local: ((CGPoint) -> LandBrush)? = nil) -> CGPath {
+        guard local != nil || brush.roughness > 0 else { return path }
+        let noise = CoastNoise(brush: brush, widest: widest ?? brush.width)
+        let usual = noise.strengths(for: brush)
         let step = step(for: brush)
         let rough = CGMutablePath()
         var first = CGPoint.zero
         var last = CGPoint.zero
 
-        func move(_ point: CGPoint) -> CGPoint { noise.move(point, strength: strength(point)) }
+        func move(_ point: CGPoint) -> CGPoint { noise.move(point, strengths: local.map { noise.strengths(for: $0(point)) } ?? usual) }
 
         func addLine(to end: CGPoint) {
             let steps = max(Int((hypot(end.x - last.x, end.y - last.y) / step).rounded(.up)), 1)
@@ -114,33 +115,48 @@ enum Coastline {
 private struct CoastNoise {
     private struct Layer {
         let size: Double
-        let strength: Double
-        let seed: Int
+        /// 0 for the broadest that suits the brush, counting up through finer ones. Broader ones,
+        /// for places wider than the brush, are below 0.
+        let level: Int
     }
 
     private let layers: [Layer]
+    private let width: Double
 
-    init(brush: LandBrush) {
+    init(brush: LandBrush, widest: Double) {
+        width = brush.width
+        let broadest = -max(Int(log2(max(widest / brush.width, 1)).rounded(.up)), 0)
         var layers: [Layer] = []
-        var size = brush.width * 0.9
-        var strength = brush.width * 0.32 * brush.roughness
-        // A rougher coast keeps more of its strength in the small layers, which make it jagged.
-        let falloff = 0.45 + 0.1 * brush.roughness
+        var size = brush.width * 0.9 * pow(2, Double(-broadest))
         while size > 1.6 {
-            layers.append(Layer(size: size, strength: strength, seed: layers.count * 2))
+            layers.append(Layer(size: size, level: broadest + layers.count))
             size /= 2
-            strength *= falloff
         }
         self.layers = layers
     }
 
-    /// Where the noise takes a point, or only part of the way there with a `strength` under 1.
-    func move(_ point: CGPoint, strength: Double) -> CGPoint {
-        layers.reduce(into: point) { moved, layer in
+    /// How far each layer moves a point where the brush is as given. The layers themselves stay the
+    /// same wherever that is, so a coast doesn't break where its brush changes.
+    func strengths(for brush: LandBrush) -> [Double] {
+        // A rougher coast keeps more of its strength in the small layers, which make it jagged.
+        let falloff = 0.45 + 0.1 * brush.roughness
+        let first = -log2(max(brush.width / width, 1))
+        let full = brush.width * 0.32 * brush.roughness
+        return layers.map { layer in
+            let level = Double(layer.level) - first
+            // Layers too broad for this width fade out.
+            return level < 0 ? full * max(1 + level, 0) : full * pow(falloff, level)
+        }
+    }
+
+    func move(_ point: CGPoint, strengths: [Double]) -> CGPoint {
+        zip(layers, strengths).reduce(into: point) { moved, pair in
+            let (layer, strength) = pair
+            guard strength > 0 else { return }
             let x = point.x / layer.size
             let y = point.y / layer.size
-            moved.x += MapNoise.noise(x, y, seed: layer.seed) * layer.strength * strength
-            moved.y += MapNoise.noise(x, y, seed: layer.seed + 1) * layer.strength * strength
+            moved.x += MapNoise.noise(x, y, seed: layer.level * 2) * strength
+            moved.y += MapNoise.noise(x, y, seed: layer.level * 2 + 1) * strength
         }
     }
 }

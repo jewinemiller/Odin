@@ -37,6 +37,14 @@ private struct EditedRiver {
     var surroundings: CGPath?
 }
 
+/// The river under way after one change to its points or settings.
+private struct RiverStep {
+    var points: [CGPoint]
+    var settings: RiverSettings
+    /// Whether the change was to its settings.
+    var isSetting = false
+}
+
 /// Holds a map's land while it's being edited: adds strokes, undoes them, sets its
 /// ripples, and saves once drawing pauses. Make one when a map is opened, not in a view's `init`, as it reads the whole map.
 @MainActor
@@ -48,23 +56,25 @@ final class MapCanvasController: Identifiable {
     /// been done since.
     private var done: [MapChange]
     private var undone: [MapChange] = []
-    /// The points of the river under way after each change to them, so those can be undone too. It
-    /// joins the map's land as one stroke when it's finished.
-    private var riverSteps: [[CGPoint]] = []
-    private var undoneRiverSteps: [[CGPoint]] = []
+    /// The river under way after each change to it, so those can be undone too. It joins the map's
+    /// land as one stroke when it's finished.
+    private var riverSteps: [RiverStep] = []
+    private var undoneRiverSteps: [RiverStep] = []
     /// Which of the river's points was last set, moved or tapped.
     private var selectedPoint: Int?
     @ObservationIgnored private var riverSeed = MapCanvasController.newRiverSeed()
     /// The river of the map being changed; nil when the one under way is new.
     private var editedRiver: EditedRiver?
     /// How the river under way is drawn. Those of a new river are kept for the next.
-    var river = RiverSettings.saved {
-        didSet {
-            guard river != oldValue else { return }
-            if editedRiver == nil { RiverSettings.saved = river }
-            if !riverPoints.isEmpty { showRiver(through: riverPoints) }
-        }
+    private var river = RiverSettings.saved {
+        didSet { if editedRiver == nil, river != oldValue { RiverSettings.saved = river } }
     }
+    /// The segment of the river the controls change; nil while they change the whole river.
+    private(set) var selectedSegment: Int?
+    /// Where the river under way really runs.
+    @ObservationIgnored private var riverCourse: [RiverPlace] = []
+    /// When the river's settings last changed, to tell one drag of a slider from the next.
+    @ObservationIgnored private var riverSettingsChanged = Date.distantPast
     /// When the ripples last changed, to tell one drag of a slider from the next.
     @ObservationIgnored private var ripplesChanged = Date.distantPast
 
@@ -102,6 +112,7 @@ final class MapCanvasController: Identifiable {
         canvas.onWaypoints = { [weak self] in self?.setRiverPoints($0, selected: $1, isFinal: $2) }
         canvas.riverAt = { [weak self] in self?.riverIndex(at: $0, reach: $1) }
         canvas.onPickRiver = { [weak self] in self?.editRiver(at: $0) }
+        canvas.onPickSegment = { [weak self] in self?.selectSegment($0) }
         self.canvas = canvas
         canvas.page.styleRipples(ripples)
         workOutLand()
@@ -198,7 +209,7 @@ final class MapCanvasController: Identifiable {
 
     // MARK: River
 
-    var riverPoints: [CGPoint] { riverSteps.last ?? [] }
+    var riverPoints: [CGPoint] { riverSteps.last?.points ?? [] }
 
     var isEditingRiver: Bool { editedRiver != nil }
 
@@ -207,15 +218,104 @@ final class MapCanvasController: Identifiable {
     func removeSelectedPoint() {
         guard canRemovePoint, let selectedPoint else { return }
         var points = riverPoints
+        river.style.removePoint(selectedPoint, of: points.count)
         points.remove(at: selectedPoint)
         setRiverPoints(points, selected: nil, isFinal: true)
     }
+
+    // MARK: River settings
+
+    /// The settings of the selected segment, or of the whole river when none is.
+    var shownRiver: RiverSettings {
+        get {
+            guard let selectedSegment else { return river }
+            return settings(ofSegment: selectedSegment)
+        }
+        set {
+            let old = shownRiver
+            guard newValue != old else { return }
+            guard let selectedSegment else { return changeRiverSettings(to: newValue) }
+            var changed = river
+            changed.style.changeSegment(selectedSegment) { segment in
+                if newValue.brush.width != old.brush.width { segment.width = newValue.brush.width }
+                if newValue.brush.roughness != old.brush.roughness { segment.roughness = newValue.brush.roughness }
+                if newValue.style.meander != old.style.meander { segment.meander = newValue.style.meander }
+                if newValue.style.wideningSpeed != old.style.wideningSpeed { segment.wideningSpeed = newValue.style.wideningSpeed }
+                segment.seed = segment.seed ?? Self.newRiverSeed()
+            }
+            changeRiverSettings(to: changed)
+        }
+    }
+
+    /// A segment's own settings, and the river's for the rest. Where the river sets its width, that's
+    /// how wide it is in the middle of the segment.
+    private func settings(ofSegment index: Int) -> RiverSettings {
+        let segment = river.style.segment(index)
+        let places = riverCourse.filter { $0.segment == index }
+        let usualWidth = places.isEmpty ? river.brush.width : places[places.count / 2].brush.width
+        var settings = river
+        settings.brush.width = segment.width ?? max(usualWidth, RiverStyle.widths.lowerBound)
+        settings.brush.roughness = segment.roughness ?? river.brush.roughness
+        settings.style.meander = segment.meander ?? river.style.meander
+        settings.style.wideningSpeed = segment.wideningSpeed ?? river.style.wideningSpeed
+        return settings
+    }
+
+    /// Whether how quickly the river widens makes any difference.
+    var riverChangesWidth: Bool { river.style.widening > 0 || river.style.segments.contains { $0.width != nil } }
+
+    var canSelectSegments: Bool { riverPoints.count > 1 }
+
+    /// Whether the selected segment has any settings of its own.
+    var canResetSegment: Bool { selectedSegment.map { !river.style.segment($0).isPlain } ?? false }
+
+    /// Sets the controls to change one segment, or with nil the whole river.
+    func selectSegment(_ index: Int?) {
+        let isPossible = index.map { canSelectSegments && $0 < riverPoints.count - 1 } ?? true
+        selectedSegment = isPossible ? index : nil
+        riverSettingsChanged = .distantPast
+        canvas?.selectedSegment = selectedSegment
+        if selectedSegment != nil { selectRiverPoint(nil) }
+    }
+
+    /// Starts on the segment by the selected point, or else the last.
+    func selectAnySegment() {
+        selectSegment(max((selectedPoint ?? riverPoints.count - 1) - 1, 0))
+    }
+
+    /// Has the selected segment follow the river again.
+    func resetSegment() {
+        guard let selectedSegment else { return }
+        var changed = river
+        changed.style.changeSegment(selectedSegment) { $0 = RiverSegment() }
+        riverSettingsChanged = .distantPast
+        changeRiverSettings(to: changed)
+        riverSettingsChanged = .distantPast
+    }
+
+    /// Changes in quick succession, as while dragging a slider, are undone as one.
+    private func changeRiverSettings(to settings: RiverSettings) {
+        let isSameDrag = Date().timeIntervalSince(riverSettingsChanged) < 1
+        riverSettingsChanged = Date()
+        river = settings
+        guard !riverSteps.isEmpty else { return }
+        let step = RiverStep(points: riverPoints, settings: settings, isSetting: true)
+        if isSameDrag, undoneRiverSteps.isEmpty, riverSteps.last?.isSetting == true {
+            riverSteps[riverSteps.count - 1] = step
+        } else {
+            riverSteps.append(step)
+        }
+        undoneRiverSteps = []
+        showRiver(through: riverPoints)
+    }
+
+    // MARK: River changes
 
     /// Adds the river to the map, or puts it back changed. Either way it's the latest thing on the
     /// map, so nothing drawn before covers it. With fewer than two points it's dropped.
     func finishRiver() {
         guard riverPoints.count > 1 else { return cancelRiver() }
-        let stroke = riverStroke(through: riverPoints)
+        let stroke = riverStroke(through: riverPoints, settings: river)
         guard let edited = editedRiver else {
             clearRiver()
             return add(stroke)
@@ -244,8 +344,11 @@ final class MapCanvasController: Identifiable {
         riverSteps = []
         undoneRiverSteps = []
         selectRiverPoint(nil)
+        selectSegment(nil)
+        riverCourse = []
         riverSeed = Self.newRiverSeed()
         canvas?.waypoints = []
+        canvas?.riverCourse = []
         editedRiver = nil
         river = .saved
     }
@@ -276,7 +379,7 @@ final class MapCanvasController: Identifiable {
         guard let strokes, let land = canvas?.land else { return nil }
         var found: (index: Int, distance: CGFloat)?
         for (index, stroke) in strokes.enumerated() where stroke.river != nil {
-            let distances = stroke.course.map { (point: $0.point, distance: max(hypot($0.point.x - place.x, $0.point.y - place.y) - $0.width / 2, 0)) }
+            let distances = stroke.course.map { (point: $0.point, distance: max(hypot($0.point.x - place.x, $0.point.y - place.y) - $0.brush.width / 2, 0)) }
             guard let nearest = distances.min(by: { $0.distance < $1.distance }) else { continue }
             // Land drawn over a river hides it. Of rivers that cross, the latest is picked.
             guard nearest.distance < reach, nearest.distance <= found?.distance ?? reach, !land.contains(nearest.point) else { continue }
@@ -293,7 +396,7 @@ final class MapCanvasController: Identifiable {
         editedRiver = EditedRiver(index: index, original: stroke)
         riverSeed = style.seed
         river = RiverSettings(brush: stroke.brush, style: style)
-        riverSteps = [stroke.points]
+        riverSteps = [RiverStep(points: stroke.points, settings: river)]
         showRiver(through: stroke.points)
 
         let work = beginWork()
@@ -310,13 +413,19 @@ final class MapCanvasController: Identifiable {
 
     /// Follows points as they're set; `isFinal` once the finger lifts.
     private func setRiverPoints(_ points: [CGPoint], selected: Int?, isFinal: Bool) {
+        var settings = river
+        // A new point between two others splits the segment it's in.
+        if points.count > riverPoints.count, let selected, selected > 0, selected < points.count - 1 {
+            settings.style.splitSegment(selected - 1)
+        }
         // A point only tapped is selected, with nothing to undo.
         if isFinal, points != riverPoints {
-            riverSteps.append(points)
+            river = settings
+            riverSteps.append(RiverStep(points: points, settings: settings))
             undoneRiverSteps = []
         }
         selectRiverPoint(selected)
-        showRiver(through: points)
+        showRiver(through: points, settings: settings)
     }
 
     private func selectRiverPoint(_ index: Int?) {
@@ -324,35 +433,47 @@ final class MapCanvasController: Identifiable {
         canvas?.selectedWaypoint = index
     }
 
-    private func showRiver(through points: [CGPoint]) {
+    private func showRiver(through points: [CGPoint], settings: RiverSettings? = nil) {
         guard let canvas else { return }
         canvas.waypoints = points
-        guard points.count > 1 else { return canvas.page.showLand(canvas.land) }
-        let stroke = riverStroke(through: points)
-        canvas.riverCourse = stroke.course.map(\.point)
+        guard points.count > 1 else {
+            canvas.riverCourse = []
+            return canvas.page.showLand(canvas.land)
+        }
+        let stroke = riverStroke(through: points, settings: settings ?? river)
+        riverCourse = stroke.course
+        canvas.riverCourse = riverCourse
         // Until an edited river's surroundings are worked out the map shows it as it was.
         guard let land = editedRiver == nil ? canvas.land : editedRiver?.surroundings else { return }
         canvas.page.showLand(Landmass.applying(stroke, to: land))
     }
 
-    private func riverStroke(through points: [CGPoint]) -> LandStroke {
-        var style = river.style
+    private func riverStroke(through points: [CGPoint], settings: RiverSettings) -> LandStroke {
+        var style = settings.style
         style.seed = riverSeed
-        return LandStroke(river: style, brush: river.brush, through: points)
+        return LandStroke(river: style, brush: settings.brush, through: points)
+    }
+
+    /// Goes back or forward to how the river was after its latest step, if it has one.
+    private func showLatestRiverStep() {
+        if let step = riverSteps.last { river = step.settings }
+        riverSettingsChanged = .distantPast
+        selectRiverPoint(nil)
+        selectSegment(selectedSegment)
+        showRiver(through: riverPoints)
     }
 
     private nonisolated static func newRiverSeed() -> Int { Int.random(in: 0..<1_000_000) }
 
     // MARK: Changes
 
-    /// Undoes the last point set for a river under way, or the last change to the map.
+    /// Undoes the last change to a river under way, or the last change to the map.
     func undo() {
         // The first step of a river being edited is the river as it was.
         if editedRiver != nil, riverSteps.count == 1 { return cancelRiver() }
         if let step = riverSteps.popLast() {
             undoneRiverSteps.append(step)
-            selectRiverPoint(nil)
-            return showRiver(through: riverPoints)
+            return showLatestRiverStep()
         }
         guard canUndo, let change = done.popLast() else { return }
         undone.append(change)
@@ -367,8 +488,7 @@ final class MapCanvasController: Identifiable {
     func redo() {
         if let step = undoneRiverSteps.popLast() {
             riverSteps.append(step)
-            selectRiverPoint(nil)
-            return showRiver(through: step)
+            return showLatestRiverStep()
         }
         guard canRedo, let change = undone.popLast() else { return }
         done.append(change)
@@ -481,7 +601,16 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         didSet { showWaypoints() }
     }
     /// Where the river under way really runs.
-    var riverCourse: [CGPoint] = []
+    var riverCourse: [RiverPlace] = [] {
+        didSet { showSegment() }
+    }
+    /// The river's segment being changed. While there is one, touches pick segments and leave the
+    /// river's points alone.
+    var selectedSegment: Int? {
+        didSet { showSegment() }
+    }
+    /// Called when a segment of the river under way is tapped.
+    var onPickSegment: ((Int) -> Void)?
     /// Finds a finished river within reach of a place on the page.
     var riverAt: ((CGPoint, CGFloat) -> Int?)?
     /// Called when a finished river is tapped.
@@ -519,6 +648,8 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private var waypointsBefore: [CGPoint] = []
     /// The finished river under a touch, picked up if the finger lifts.
     private var touchedRiver: Int?
+    /// The segment nearest a touch, picked if the finger lifts.
+    private var touchedSegment: Int?
     /// Whether the stroke is certain, so panning and zooming are held off until it ends.
     private var isCommitted = false
 
@@ -588,6 +719,10 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             touchedRiver = riverAt?(place, Self.riverReach / zoomScale)
             if touchedRiver != nil { return }
         }
+        if selectedSegment != nil {
+            touchedSegment = nearestPlace(to: place)?.segment
+            return
+        }
         waypointsBefore = waypoints
         func distance(_ point: CGPoint) -> CGFloat { hypot(point.x - place.x, point.y - place.y) * zoomScale }
         let nearest = waypoints.indices.min { distance(waypoints[$0]) < distance(waypoints[$1]) }
@@ -597,12 +732,17 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             return
         }
         let stretch = nearestStretch(to: place)
-        let isOnRiver = waypoints.count > 1 && riverCourse.contains { distance($0) < Self.riverReach }
-        let isOnPath = (stretch?.distance ?? .infinity) * zoomScale < Self.riverReach
-        let index = isOnRiver || isOnPath ? (stretch?.end ?? waypoints.count) : waypoints.count
+        let onRiver = waypoints.count < 2 ? nil : nearestPlace(to: place).flatMap { distance($0.point) < Self.riverReach ? $0.segment + 1 : nil }
+        let onPath = stretch.flatMap { $0.distance * zoomScale < Self.riverReach ? $0.end : nil }
+        let index = onRiver ?? onPath ?? waypoints.count
         waypoints.insert(place, at: index)
         heldWaypoint = index
         isMovingWaypoint = true
+    }
+
+    private func nearestPlace(to place: CGPoint) -> RiverPlace? {
+        func distance(_ point: CGPoint) -> CGFloat { hypot(point.x - place.x, point.y - place.y) }
+        return riverCourse.min { distance($0.point) < distance($1.point) }
     }
 
     /// The straight stretch between two of the river's points nearest a place, by the point it ends at.
@@ -618,7 +758,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     }
 
     private func extendStroke(with touch: UITouch, event: UIEvent?) {
-        guard touchedRiver == nil else { return }
+        guard touchedRiver == nil, touchedSegment == nil else { return }
         if let heldWaypoint {
             let place = touch.location(in: window)
             if hypot(place.x - strokeStart.x, place.y - strokeStart.y) > Self.dragDistance { isMovingWaypoint = true }
@@ -643,6 +783,11 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             if isKept { onPickRiver?(river) }
             return
         }
+        if let segment = touchedSegment {
+            touchedSegment = nil
+            if isKept { onPickSegment?(segment) }
+            return
+        }
         if let held = heldWaypoint {
             heldWaypoint = nil
             onWaypoints?(isKept ? waypoints : waypointsBefore, isKept ? held : nil, isKept)
@@ -664,7 +809,13 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centrePage()
-        if !waypoints.isEmpty { showWaypoints() }
+        guard !waypoints.isEmpty else { return }
+        showWaypoints()
+        showSegment()
+    }
+
+    private func showSegment() {
+        page.showSegment(riverCourse.filter { $0.segment == selectedSegment }.map(\.point), zoom: zoomScale)
     }
 
     private func showWaypoints() {

@@ -46,7 +46,7 @@ struct MapEditor: View {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .horizontal)
-            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, riverBrush: $controller.river.brush, isAdjusting: $isAdjustingBrush)
+            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, riverBrush: $controller.shownRiver.brush, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)
@@ -84,7 +84,7 @@ struct MapEditor: View {
                 .clipped()
                 .overlay(alignment: .bottom) {
                     if showsRiverControls {
-                        RiverControls(controller: controller, style: $controller.river.style)
+                        RiverControls(controller: controller, style: $controller.shownRiver.style)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { riverControlsHeight = $0 }
                     }
                 }

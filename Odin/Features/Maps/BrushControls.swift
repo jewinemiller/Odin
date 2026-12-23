@@ -56,7 +56,7 @@ struct BrushControls: View {
     private var sliders: some View {
         HStack(spacing: 16) {
             if tool == .river {
-                MapSlider(title: "River Width", value: $riverBrush.width, range: RiverStyle.widths)
+                MapSlider(title: controller.selectedSegment == nil ? "River Width" : "Segment Width", value: $riverBrush.width, range: RiverStyle.widths)
                 MapSlider(title: "Bank Roughness", value: $riverBrush.roughness, range: 0...1)
             } else {
                 MapSlider(title: "Brush Size", value: $brush.width, range: LandBrush.widths) { isAdjusting = $0 }
@@ -86,6 +86,7 @@ struct MapSlider: View {
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>
+    var minWidth: CGFloat = 130
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     var body: some View {
@@ -97,7 +98,7 @@ struct MapSlider: View {
                 .accessibilityHidden(true)
             Slider(value: $value, in: range) { Text(title) } onEditingChanged: { onEditingChanged($0) }
         }
-        .frame(minWidth: 130, idealWidth: 130)
+        .frame(minWidth: minWidth, idealWidth: minWidth)
     }
 }
 
