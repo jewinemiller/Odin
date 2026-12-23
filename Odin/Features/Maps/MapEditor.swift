@@ -12,7 +12,10 @@ struct MapEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var mode: MapMode
+    @State private var tool = MapTool.land
     @State private var isAdjustingBrush = false
+    @State private var showsPreview = false
+    @State private var previewEnd: Task<Void, Never>?
     // Kept from one map to the next.
     @AppStorage("landBrushWidth") private var brushWidth = LandBrush().width
     @AppStorage("landBrushRoughness") private var brushRoughness = LandBrush().roughness
@@ -39,14 +42,29 @@ struct MapEditor: View {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .horizontal)
-            BrushControls(mode: $mode, brush: brush, isAdjusting: $isAdjustingBrush)
+            BrushControls(mode: $mode, tool: $tool, brush: brush, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { controller.save() }
         }
+        .onChange(of: brush.wrappedValue, showPreview)
+        .onChange(of: isAdjustingBrush, showPreview)
         .onDisappear { controller.finish() }
+    }
+
+    /// Shows what the brush draws until a moment after it last changed. A slider can say it has been
+    /// let go while it's still being dragged, so that alone never hides the preview.
+    private func showPreview() {
+        previewEnd?.cancel()
+        showsPreview = true
+        guard !isAdjustingBrush else { return }
+        previewEnd = Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) { showsPreview = false }
+        }
     }
 
     @ViewBuilder
@@ -55,7 +73,7 @@ struct MapEditor: View {
             MapCanvas(controller: controller, mode: mode, brush: brush.wrappedValue)
                 .accessibilityLabel("Map of \(map.title)")
                 .overlay {
-                    if isAdjustingBrush { BrushPreview(brush: brush.wrappedValue, zoom: controller.zoom) }
+                    if showsPreview, mode == .draw { BrushPreview(brush: brush.wrappedValue, zoom: controller.zoom) }
                 }
                 .clipped()
         } else {
