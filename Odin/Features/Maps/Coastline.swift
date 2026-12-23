@@ -14,12 +14,11 @@ enum Coastline {
 
     /// The outline of a whole stroke. Its pieces overlap, so fill it with the winding rule.
     static func outline(of stroke: LandStroke) -> CGPath {
-        guard let river = stroke.river else {
+        guard stroke.river != nil else {
             var drawing = LiveOutline()
             return drawing.outline(of: stroke)
         }
-        let course = RiverCourse.line(through: stroke.points, width: stroke.brush.width, style: river)
-        return outline(of: LandStroke(brush: stroke.brush, points: course))
+        return outline(of: LandStroke(brush: stroke.brush, points: stroke.course))
     }
 
     /// The outline of a stroke as it grows, keeping the pieces already finished.

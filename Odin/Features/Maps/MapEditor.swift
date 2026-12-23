@@ -6,7 +6,7 @@ import SwiftUI
 /// The bar is a plain view, not a navigation bar: that watches the canvas scroll and can resize it
 /// in response, which fits the page again, which scrolls it, without end.
 struct MapEditor: View {
-    let controller: MapCanvasController
+    @Bindable private var controller: MapCanvasController
     @Bindable private var map: WorldMap
 
     @Environment(\.dismiss) private var dismiss
@@ -20,9 +20,6 @@ struct MapEditor: View {
     // Kept from one map to the next.
     @AppStorage("landBrushWidth") private var brushWidth = LandBrush().width
     @AppStorage("landBrushRoughness") private var brushRoughness = LandBrush().roughness
-    @AppStorage("riverWidth") private var riverWidth = RiverSettings().brush.width
-    @AppStorage("riverRoughness") private var riverRoughness = RiverSettings().brush.roughness
-    @AppStorage("riverMeander") private var riverMeander = RiverSettings().style.meander
     @State private var riverControlsHeight: CGFloat = 0
 
     /// A blank map opens ready to draw, any other ready to look around.
@@ -41,19 +38,6 @@ struct MapEditor: View {
         }
     }
 
-    private var river: Binding<RiverSettings> {
-        Binding {
-            RiverSettings(
-                brush: LandBrush(width: riverWidth, roughness: riverRoughness),
-                style: RiverStyle(meander: riverMeander)
-            )
-        } set: {
-            riverWidth = $0.brush.width
-            riverRoughness = $0.brush.roughness
-            riverMeander = $0.style.meander
-        }
-    }
-
     private var showsRiverControls: Bool { tool == .river && mode == .draw }
 
     var body: some View {
@@ -62,7 +46,7 @@ struct MapEditor: View {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .horizontal)
-            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, riverBrush: river.brush, isAdjusting: $isAdjustingBrush)
+            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, riverBrush: $controller.river.brush, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)
@@ -71,7 +55,6 @@ struct MapEditor: View {
         }
         .onChange(of: brush.wrappedValue, showPreview)
         .onChange(of: isAdjustingBrush, showPreview)
-        .onChange(of: river.wrappedValue, initial: true) { _, settings in controller.river = settings }
         // Picking another tool keeps the river under way.
         .onChange(of: tool) { controller.finishRiver() }
         .onDisappear { controller.finish() }
@@ -101,7 +84,7 @@ struct MapEditor: View {
                 .clipped()
                 .overlay(alignment: .bottom) {
                     if showsRiverControls {
-                        RiverControls(controller: controller, style: river.style)
+                        RiverControls(controller: controller, style: $controller.river.style)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { riverControlsHeight = $0 }
                     }
                 }

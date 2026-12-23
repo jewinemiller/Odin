@@ -100,6 +100,14 @@ enum RiverCourse {
     }
 }
 
+extension LandStroke {
+    /// The line down its middle: for a river, where it really runs rather than the points set for it.
+    var course: [CGPoint] {
+        guard let river else { return points }
+        return RiverCourse.line(through: points, width: brush.width, style: river)
+    }
+}
+
 /// A path that can be measured along: points evenly spaced on it, and places beside it.
 private struct RiverPath {
     let points: [CGPoint]
