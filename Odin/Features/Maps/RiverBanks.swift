@@ -1,0 +1,90 @@
+import CoreGraphics
+import Foundation
+
+/// Outlines a river from its course: a bank down either side, as far apart as the river is wide at
+/// each place, and roughened by the same noise as the coasts.
+enum RiverBanks {
+    /// Steps along the river in each piece of the outline.
+    private static let pieceLength = 64
+
+    /// A place along the river and its two banks, before they're roughened.
+    private struct Section {
+        let place: RiverPlace
+        let left: CGPoint
+        let right: CGPoint
+    }
+
+    /// The outline of a river's water. Its pieces overlap, so fill it with the winding rule.
+    static func outline(along course: [RiverPlace], brush: LandBrush) -> CGPath {
+        let outline = CGMutablePath()
+        let sections = course.indices.map { section(at: $0, of: course) }
+        for start in stride(from: 0, to: max(sections.count - 1, 0), by: pieceLength) {
+            let piece = sections[start...min(start + pieceLength, sections.count - 1)]
+            outline.addPath(Coastline.roughen(smooth(piece), brush: brush) { width(at: $0, in: piece) / brush.width })
+        }
+        return outline
+    }
+
+    private static func section(at index: Int, of course: [RiverPlace]) -> Section {
+        let place = course[index]
+        let before = course[max(index - 1, 0)].point
+        let after = course[min(index + 1, course.count - 1)].point
+        let size = max(hypot(after.x - before.x, after.y - before.y), 0.0001) * 2
+        let across = CGPoint(x: -(after.y - before.y) / size * place.width, y: (after.x - before.x) / size * place.width)
+        return Section(
+            place: place,
+            left: CGPoint(x: place.point.x - across.x, y: place.point.y - across.y),
+            right: CGPoint(x: place.point.x + across.x, y: place.point.y + across.y)
+        )
+    }
+
+    /// How wide the river is at the place in a piece nearest a point on its bank.
+    private static func width(at point: CGPoint, in piece: ArraySlice<Section>) -> Double {
+        var nearest = (distance: Double.infinity, width: 0.0)
+        for section in piece {
+            let (x, y) = (section.place.point.x - point.x, section.place.point.y - point.y)
+            let distance = x * x + y * y
+            if distance < nearest.distance { nearest = (distance, section.place.width) }
+        }
+        return nearest.width
+    }
+
+    // MARK: Smooth banks
+
+    /// The outline of a piece of the river, rounded at both ends, before it's roughened.
+    private static func smooth(_ piece: ArraySlice<Section>) -> CGPath {
+        let path = CGMutablePath()
+        var start = piece.startIndex
+        while start < piece.endIndex - 1 {
+            var end = start
+            while end < piece.endIndex - 1, !turnsBack(from: piece[end], to: piece[end + 1]) { end += 1 }
+            if end > start {
+                path.addLines(between: piece[start...end].map(\.left) + piece[start...end].reversed().map(\.right))
+                path.closeSubpath()
+            }
+            // The outside of a turn too sharp for its banks is rounded like an end.
+            addRound(at: piece[start].place, to: path)
+            addRound(at: piece[end].place, to: path)
+            start = max(end, start + 1)
+        }
+        if let last = piece.last { addRound(at: last.place, to: path) }
+        return path.normalized().flattened(threshold: 0.2)
+    }
+
+    /// Whether the river turns so sharply that the bank inside the turn runs backwards.
+    private static func turnsBack(from first: Section, to second: Section) -> Bool {
+        let (a, b) = (first.place.point, second.place.point)
+        func isBackwards(_ from: CGPoint, _ to: CGPoint) -> Bool {
+            (to.x - from.x) * (b.x - a.x) + (to.y - from.y) * (b.y - a.y) <= 0
+        }
+        return isBackwards(first.left, second.left) || isBackwards(first.right, second.right)
+    }
+
+    private static func addRound(at place: RiverPlace, to path: CGMutablePath) {
+        let half = place.width / 2
+        path.move(to: CGPoint(x: place.point.x + half, y: place.point.y))
+        // Wound the same way as the banks, so neither cancels the other out.
+        path.addArc(center: place.point, radius: half, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+        path.closeSubpath()
+    }
+}

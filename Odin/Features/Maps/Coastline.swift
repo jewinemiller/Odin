@@ -14,11 +14,9 @@ enum Coastline {
 
     /// The outline of a whole stroke. Its pieces overlap, so fill it with the winding rule.
     static func outline(of stroke: LandStroke) -> CGPath {
-        guard stroke.river != nil else {
-            var drawing = LiveOutline()
-            return drawing.outline(of: stroke)
-        }
-        return outline(of: LandStroke(brush: stroke.brush, points: stroke.course))
+        guard stroke.river == nil else { return RiverBanks.outline(along: stroke.course, brush: stroke.brush) }
+        var drawing = LiveOutline()
+        return drawing.outline(of: stroke)
     }
 
     /// The outline of a stroke as it grows, keeping the pieces already finished.
@@ -69,20 +67,26 @@ enum Coastline {
         CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
     }
 
-    /// Splits a path of straight lines into short steps and moves each one by the noise.
-    private static func roughen(_ path: CGPath, brush: LandBrush) -> CGPath {
+    /// How far apart the points of a coast are.
+    static func step(for brush: LandBrush) -> Double { min(max(brush.width * 0.03, 0.7), 1.8) }
+
+    /// Splits a path of straight lines into short steps and moves each one by the noise, or by
+    /// only part of it where `strength` is under 1.
+    static func roughen(_ path: CGPath, brush: LandBrush, strength: (CGPoint) -> Double = { _ in 1 }) -> CGPath {
         guard brush.roughness > 0 else { return path }
         let noise = CoastNoise(brush: brush)
-        let step = min(max(brush.width * 0.03, 0.7), 1.8)
+        let step = step(for: brush)
         let rough = CGMutablePath()
         var first = CGPoint.zero
         var last = CGPoint.zero
+
+        func move(_ point: CGPoint) -> CGPoint { noise.move(point, strength: strength(point)) }
 
         func addLine(to end: CGPoint) {
             let steps = max(Int((hypot(end.x - last.x, end.y - last.y) / step).rounded(.up)), 1)
             for index in 1...steps {
                 let along = CGFloat(index) / CGFloat(steps)
-                rough.addLine(to: noise.move(CGPoint(x: last.x + (end.x - last.x) * along, y: last.y + (end.y - last.y) * along)))
+                rough.addLine(to: move(CGPoint(x: last.x + (end.x - last.x) * along, y: last.y + (end.y - last.y) * along)))
             }
             last = end
         }
@@ -92,7 +96,7 @@ enum Coastline {
             case .moveToPoint:
                 first = element.pointee.points[0]
                 last = first
-                rough.move(to: noise.move(first))
+                rough.move(to: move(first))
             case .addLineToPoint:
                 addLine(to: element.pointee.points[0])
             case .closeSubpath:
@@ -130,12 +134,13 @@ private struct CoastNoise {
         self.layers = layers
     }
 
-    func move(_ point: CGPoint) -> CGPoint {
+    /// Where the noise takes a point, or only part of the way there with a `strength` under 1.
+    func move(_ point: CGPoint, strength: Double) -> CGPoint {
         layers.reduce(into: point) { moved, layer in
             let x = point.x / layer.size
             let y = point.y / layer.size
-            moved.x += MapNoise.noise(x, y, seed: layer.seed) * layer.strength
-            moved.y += MapNoise.noise(x, y, seed: layer.seed + 1) * layer.strength
+            moved.x += MapNoise.noise(x, y, seed: layer.seed) * layer.strength * strength
+            moved.y += MapNoise.noise(x, y, seed: layer.seed + 1) * layer.strength * strength
         }
     }
 }
