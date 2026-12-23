@@ -1,9 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// How wide and how rough-banked a river is all along its course: growing from its source to its
-/// mouth, except in segments with a width of their own, and passing smoothly from one segment to the
-/// next.
+/// How wide and how rough-banked a river is all along its course. Each segment is as wide as its
+/// brush, or the river's; one that widens grows beyond that towards its downstream end. The river
+/// passes smoothly from each segment to the next.
 struct RiverProfile {
     /// The change from one segment to the next: how far it reaches back into the first and on into
     /// the second.
@@ -14,7 +14,7 @@ struct RiverProfile {
 
     private let brush: LandBrush
     private let style: RiverStyle
-    private let length: Double
+    private let segmentCount: Int
     /// How far along the course each point set for the river is.
     private let points: [Double]
     /// The change at each of those points; none at the first and last.
@@ -23,62 +23,65 @@ struct RiverProfile {
     init(course: RiverPath, segmentCount: Int, brush: LandBrush, style: RiverStyle) {
         self.brush = brush
         self.style = style
-        length = course.length
+        self.segmentCount = segmentCount
         points = (0...segmentCount).map { course.distance(toMark: Double($0)) }
         changes = (0...segmentCount).map { $0 == 0 || $0 == segmentCount ? Change() : change(at: $0) }
     }
 
     /// The river's width and roughness at a distance along it, within one of its segments.
     func brush(at along: Double, in segment: Int) -> LandBrush {
-        let own = target(of: segment, at: along)
+        let own = widened(segment, at: along)
         let (start, end) = (changes[segment], changes[segment + 1])
         if along < points[segment] + start.after {
             let part = (along - points[segment] + start.before) / max(start.before + start.after, 0.001)
-            return Self.blend(target(of: segment - 1, at: along), own, part)
+            return Self.blend(widened(segment - 1, at: along), own, part)
         }
         if along > points[segment + 1] - end.before {
             let part = (along - points[segment + 1] + end.before) / max(end.before + end.after, 0.001)
-            return Self.blend(own, target(of: segment + 1, at: along), part)
+            return Self.blend(own, widened(segment + 1, at: along), part)
         }
         return own
     }
 
-    /// What a segment would be at a place if it had no neighbours.
-    private func target(of segment: Int, at along: Double) -> LandBrush {
+    /// A segment's width and roughness before it widens.
+    private func base(_ segment: Int) -> LandBrush {
         let own = style.segment(segment)
-        return LandBrush(width: own.width ?? usualWidth(at: along), roughness: own.roughness ?? brush.roughness)
+        return LandBrush(width: own.width ?? brush.width, roughness: own.roughness ?? brush.roughness)
     }
 
-    /// The width of the river where no segment sets its own: growing from its source to its mouth,
-    /// or, with some speed, to a place before it.
-    private func usualWidth(at along: Double) -> Double {
-        let full = brush.width
-        let source = max(full * (1 - 0.92 * style.widening), min(full, 0.8))
-        let fromSource = (style.isReversed ? length - along : along) / length
-        let part = min(max(fromSource, 0) / pow(0.06, style.wideningSpeed), 1)
-        // At its slowest it grows quickest near the source, as rivers do. Faster, it eases to its
-        // full width, or the banks would have a corner there.
-        let easing = min(style.wideningSpeed * 4, 1)
-        let grown = pow(part, 0.8) * (1 - easing) + part * part * (3 - 2 * part) * easing
-        return source + (full - source) * grown
+    private func widening(_ segment: Int) -> Double { style.widening(ofSegment: segment, of: segmentCount) }
+
+    private func length(_ segment: Int) -> Double { points[segment + 1] - points[segment] }
+
+    /// What a segment would be at a place if it had no neighbours. It widens steadily all along it,
+    /// or with more speed keeps to its base width for longer and then opens out at its end.
+    private func widened(_ segment: Int, at along: Double) -> LandBrush {
+        var brush = base(segment)
+        let widening = widening(segment)
+        guard widening > 0 else { return brush }
+        let fromStart = style.isReversed ? points[segment + 1] - along : along - points[segment]
+        let part = min(max(fromStart / max(length(segment) - closing(segment), 0.001), 0), 1)
+        brush.width += widening * pow(part, 1.3 * pow(8, style.wideningSpeed(ofSegment: segment)))
+        return brush
     }
 
-    /// At its slowest a change takes from the middle of one segment to the middle of the next; at
-    /// its quickest, little further than it is wide.
+    /// How much of the end of a widened segment it takes to close to the width of the next one
+    /// downstream, so that widening leaves that one alone. 0 at the mouth.
+    private func closing(_ segment: Int) -> Double {
+        let next = style.isReversed ? segment - 1 : segment + 1
+        guard widening(segment) > 0, (0..<segmentCount).contains(next) else { return 0 }
+        let excess = base(segment).width + widening(segment) - base(next).width
+        return excess > 0 ? min(2 + excess * 0.6, length(segment) * 0.35) : 0
+    }
+
     private func change(at point: Int) -> Change {
-        let place = points[point]
-        let (first, second) = (target(of: point - 1, at: place), target(of: point, at: place))
-        guard first != second else { return Change() }
-        let quickest = 2 + abs(first.width - second.width) * 0.4
-        let speed = changeSpeed(at: point)
-        func reach(_ half: Double) -> Double { half * pow(min(quickest / max(half, 0.001), 1), speed) }
-        return Change(before: reach((place - points[point - 1]) / 2), after: reach((points[point + 1] - place) / 2))
-    }
-
-    /// A segment's own speed goes for both its ends; two that meet share the difference.
-    private func changeSpeed(at point: Int) -> Double {
-        let own = [point - 1, point].compactMap { style.segment($0).wideningSpeed }
-        return own.isEmpty ? style.wideningSpeed : own.reduce(0, +) / Double(own.count)
+        let (first, second) = (point - 1, point)
+        let closing = closing(style.isReversed ? second : first)
+        guard closing == 0 else { return style.isReversed ? Change(after: closing) : Change(before: closing) }
+        let (a, b) = (widened(first, at: points[point]), widened(second, at: points[point]))
+        guard a != b else { return Change() }
+        let reach = 10 + abs(a.width - b.width) * 0.7
+        return Change(before: min(reach, length(first) / 2), after: min(reach, length(second) / 2))
     }
 
     private static func blend(_ a: LandBrush, _ b: LandBrush, _ part: Double) -> LandBrush {

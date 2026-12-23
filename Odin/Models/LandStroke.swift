@@ -16,14 +16,14 @@ struct LandBrush: Codable, Equatable, Sendable {
 struct RiverStyle: Codable, Equatable, Sendable {
     static let widths: ClosedRange<Double> = 2...40
     static let meanders: ClosedRange<Double> = 0...2
+    static let widenings: ClosedRange<Double> = 0...80
 
     /// From 0, following its path closely, through 1, winding in wide bends and straying from the
     /// path, to 2, doubling back on itself.
     var meander = 0.4
-    /// From 0, as wide at its source as at its mouth, to 1, growing from a thin stream.
+    /// How much wider than its brush it gets by the end of its last segment, in the map page's points.
     var widening = 0.0
-    /// From 0, widening gradually over its whole length, to 1, bursting to its full width. Also how
-    /// quickly it changes between segments of different widths.
+    /// From 0, widening steadily all along the segment, to 1, suddenly at its end.
     var wideningSpeed = 0.0
     /// Whether it flows to the first point set for it rather than from it.
     var isReversed = false
@@ -40,11 +40,12 @@ struct RiverSegment: Codable, Equatable, Sendable {
     var width: Double?
     var roughness: Double?
     var meander: Double?
+    var widening: Double?
     var wideningSpeed: Double?
     /// Picks the segment's own bends. The two halves of a split segment share it, and so stay one run.
     var seed: Int?
 
-    var isPlain: Bool { width == nil && roughness == nil && meander == nil && wideningSpeed == nil }
+    var isPlain: Bool { width == nil && roughness == nil && meander == nil && widening == nil && wideningSpeed == nil }
 }
 
 extension RiverStyle {
@@ -72,11 +73,22 @@ extension RiverStyle {
         dropPlainEnd()
     }
 
-    /// Splits a segment in two alike, for a point set within it.
+    /// Splits a segment in two alike, for a point set within it. Only the half downstream widens.
     mutating func splitSegment(_ index: Int) {
         guard segments.indices.contains(index) else { return }
         segments.insert(segments[index], at: index)
+        segments[isReversed ? index + 1 : index].widening = nil
     }
+
+    /// The segment that ends at the river's mouth, of a river with so many.
+    func lastSegment(of count: Int) -> Int { isReversed ? 0 : count - 1 }
+
+    /// How much a segment widens. The river's own widening is for its last segment only.
+    func widening(ofSegment index: Int, of count: Int) -> Double {
+        segment(index).widening ?? (index == lastSegment(of: count) ? widening : 0)
+    }
+
+    func wideningSpeed(ofSegment index: Int) -> Double { segment(index).wideningSpeed ?? wideningSpeed }
 
     /// Joins the segments either side of a point being removed. The first of them sets how it looks.
     mutating func removePoint(_ index: Int, of count: Int) {

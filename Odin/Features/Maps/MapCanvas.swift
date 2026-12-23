@@ -71,8 +71,6 @@ final class MapCanvasController: Identifiable {
     }
     /// The segment of the river the controls change; nil while they change the whole river.
     private(set) var selectedSegment: Int?
-    /// Where the river under way really runs.
-    @ObservationIgnored private var riverCourse: [RiverPlace] = []
     /// When the river's settings last changed, to tell one drag of a slider from the next.
     @ObservationIgnored private var riverSettingsChanged = Date.distantPast
     /// When the ripples last changed, to tell one drag of a slider from the next.
@@ -225,21 +223,33 @@ final class MapCanvasController: Identifiable {
 
     // MARK: River settings
 
-    /// The settings of the selected segment, or of the whole river when none is.
+    private var segmentCount: Int { max(riverPoints.count - 1, 0) }
+
+    /// The settings of the selected segment, or of the whole river when none is. Widening is always
+    /// one segment's: the last, for the whole river.
     var shownRiver: RiverSettings {
         get {
-            guard let selectedSegment else { return river }
-            return settings(ofSegment: selectedSegment)
+            var shown = river
+            let widened = selectedSegment ?? river.style.lastSegment(of: segmentCount)
+            shown.style.widening = river.style.widening(ofSegment: widened, of: segmentCount)
+            shown.style.wideningSpeed = river.style.wideningSpeed(ofSegment: widened)
+            guard let selectedSegment else { return shown }
+            let segment = river.style.segment(selectedSegment)
+            shown.brush.width = segment.width ?? river.brush.width
+            shown.brush.roughness = segment.roughness ?? river.brush.roughness
+            shown.style.meander = segment.meander ?? river.style.meander
+            return shown
         }
         set {
             let old = shownRiver
             guard newValue != old else { return }
-            guard let selectedSegment else { return changeRiverSettings(to: newValue) }
+            guard let selectedSegment else { return changeWholeRiver(from: old, to: newValue) }
             var changed = river
             changed.style.changeSegment(selectedSegment) { segment in
                 if newValue.brush.width != old.brush.width { segment.width = newValue.brush.width }
                 if newValue.brush.roughness != old.brush.roughness { segment.roughness = newValue.brush.roughness }
                 if newValue.style.meander != old.style.meander { segment.meander = newValue.style.meander }
+                if newValue.style.widening != old.style.widening { segment.widening = newValue.style.widening }
                 if newValue.style.wideningSpeed != old.style.wideningSpeed { segment.wideningSpeed = newValue.style.wideningSpeed }
                 segment.seed = segment.seed ?? Self.newRiverSeed()
             }
@@ -247,22 +257,25 @@ final class MapCanvasController: Identifiable {
         }
     }
 
-    /// A segment's own settings, and the river's for the rest. Where the river sets its width, that's
-    /// how wide it is in the middle of the segment.
-    private func settings(ofSegment index: Int) -> RiverSettings {
-        let segment = river.style.segment(index)
-        let places = riverCourse.filter { $0.segment == index }
-        let usualWidth = places.isEmpty ? river.brush.width : places[places.count / 2].brush.width
-        var settings = river
-        settings.brush.width = segment.width ?? max(usualWidth, RiverStyle.widths.lowerBound)
-        settings.brush.roughness = segment.roughness ?? river.brush.roughness
-        settings.style.meander = segment.meander ?? river.style.meander
-        settings.style.wideningSpeed = segment.wideningSpeed ?? river.style.wideningSpeed
-        return settings
+    /// Changing the river's widening takes the place of any its last segment has of its own.
+    private func changeWholeRiver(from old: RiverSettings, to new: RiverSettings) {
+        var changed = new
+        changed.style.widening = river.style.widening
+        changed.style.wideningSpeed = river.style.wideningSpeed
+        let last = river.style.lastSegment(of: segmentCount)
+        if new.style.widening != old.style.widening {
+            changed.style.widening = new.style.widening
+            if segmentCount > 0 { changed.style.changeSegment(last) { $0.widening = nil } }
+        }
+        if new.style.wideningSpeed != old.style.wideningSpeed {
+            changed.style.wideningSpeed = new.style.wideningSpeed
+            if segmentCount > 0 { changed.style.changeSegment(last) { $0.wideningSpeed = nil } }
+        }
+        changeRiverSettings(to: changed)
     }
 
-    /// Whether how quickly the river widens makes any difference.
-    var riverChangesWidth: Bool { river.style.widening > 0 || river.style.segments.contains { $0.width != nil } }
+    /// Whether it makes any difference which way the river flows.
+    var riverWidens: Bool { (0..<segmentCount).contains { river.style.widening(ofSegment: $0, of: segmentCount) > 0 } }
 
     var canSelectSegments: Bool { riverPoints.count > 1 }
 
@@ -345,7 +358,6 @@ final class MapCanvasController: Identifiable {
         undoneRiverSteps = []
         selectRiverPoint(nil)
         selectSegment(nil)
-        riverCourse = []
         riverSeed = Self.newRiverSeed()
         canvas?.waypoints = []
         canvas?.riverCourse = []
@@ -441,8 +453,7 @@ final class MapCanvasController: Identifiable {
             return canvas.page.showLand(canvas.land)
         }
         let stroke = riverStroke(through: points, settings: settings ?? river)
-        riverCourse = stroke.course
-        canvas.riverCourse = riverCourse
+        canvas.riverCourse = stroke.course
         // Until an edited river's surroundings are worked out the map shows it as it was.
         guard let land = editedRiver == nil ? canvas.land : editedRiver?.surroundings else { return }
         canvas.page.showLand(Landmass.applying(stroke, to: land))
