@@ -18,11 +18,8 @@ enum Coastline {
             var drawing = LiveOutline()
             return drawing.outline(of: stroke)
         }
-        let water = CGMutablePath()
-        for line in RiverCourse.lines(through: stroke.points, width: stroke.brush.width, style: river) {
-            water.addPath(outline(of: LandStroke(brush: stroke.brush, points: line)))
-        }
-        return water
+        let course = RiverCourse.line(through: stroke.points, width: stroke.brush.width, style: river)
+        return outline(of: LandStroke(brush: stroke.brush, points: course))
     }
 
     /// The outline of a stroke as it grows, keeping the pieces already finished.

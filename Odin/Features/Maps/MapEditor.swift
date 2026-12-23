@@ -23,7 +23,6 @@ struct MapEditor: View {
     @AppStorage("riverWidth") private var riverWidth = RiverSettings().brush.width
     @AppStorage("riverRoughness") private var riverRoughness = RiverSettings().brush.roughness
     @AppStorage("riverMeander") private var riverMeander = RiverSettings().style.meander
-    @AppStorage("riverDeviation") private var riverDeviation = RiverSettings().style.deviation
     @State private var riverControlsHeight: CGFloat = 0
 
     /// A blank map opens ready to draw, any other ready to look around.
@@ -46,13 +45,12 @@ struct MapEditor: View {
         Binding {
             RiverSettings(
                 brush: LandBrush(width: riverWidth, roughness: riverRoughness),
-                style: RiverStyle(meander: riverMeander, deviation: riverDeviation)
+                style: RiverStyle(meander: riverMeander)
             )
         } set: {
             riverWidth = $0.brush.width
             riverRoughness = $0.brush.roughness
             riverMeander = $0.style.meander
-            riverDeviation = $0.style.deviation
         }
     }
 

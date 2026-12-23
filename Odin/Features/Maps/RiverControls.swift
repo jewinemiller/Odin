@@ -27,10 +27,7 @@ struct RiverControls: View {
             }
             .font(.odinHeadline)
             .frame(minHeight: 36)
-            HStack(spacing: 16) {
-                MapSlider(title: "Meander", value: $style.meander, range: 0...1)
-                MapSlider(title: "Deviation", value: $style.deviation, range: 0...1)
-            }
+            MapSlider(title: "Meander", value: $style.meander, range: 0...1)
         }
         .frame(maxWidth: 720)
         .padding(.horizontal, 16)

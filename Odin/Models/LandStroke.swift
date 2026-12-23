@@ -16,10 +16,8 @@ struct LandBrush: Codable, Equatable, Sendable {
 struct RiverStyle: Codable, Equatable, Sendable {
     static let widths: ClosedRange<Double> = 2...40
 
-    /// From 0, following its path closely, to 1, looping back on itself and leaving oxbow lakes.
+    /// From 0, following its path closely, to 1, winding in wide bends and straying from the path.
     var meander = 0.4
-    /// How far it strays from the path set for it, from 0 to 1.
-    var deviation = 0.3
     /// Picks this river's bends from all it could have, so they hold still while it's adjusted.
     var seed = 0
 }
