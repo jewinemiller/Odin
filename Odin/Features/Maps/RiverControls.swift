@@ -18,18 +18,22 @@ struct RiverSettings: Codable, Equatable {
 }
 
 /// Shown over the foot of the map while the river tool is in use: what to do next, how the river
-/// winds, and buttons to finish it, drop the changes, or delete a river being edited. The river's width and roughness are in the strip below.
+/// winds, and buttons to remove the selected point, finish the river, drop the
+/// changes, or delete a river being edited. The river's width and roughness are in the strip below.
 struct RiverControls: View {
     let controller: MapCanvasController
     @Binding var style: RiverStyle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 18) {
+            HStack(spacing: 16) {
                 Text(hint)
                     .font(.odinCaption)
                     .foregroundStyle(Color.odinInkFaded)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Remove Point", systemImage: "minus.circle", action: controller.removeSelectedPoint)
+                    .labelStyle(.iconOnly)
+                    .disabled(!controller.canRemovePoint)
                 if controller.isEditingRiver {
                     Button("Delete River", systemImage: "trash", role: .destructive, action: controller.deleteRiver)
                         .labelStyle(.iconOnly)
@@ -59,7 +63,7 @@ struct RiverControls: View {
         switch pointCount {
         case 0: "Tap where a new river starts, or tap a river to change it."
         case 1: "Tap where it goes next."
-        default: "Drag points or the river itself to reshape it. Tap beyond it to go on."
+        default: "Drag points or the river to reshape it. Tap a point to select it."
         }
     }
 }

@@ -18,19 +18,6 @@ enum Landmass {
         }
         return stages
     }
-
-    /// The land without one of its strokes, and what the strokes after it alone leave as land.
-    /// Whatever the missing stroke becomes, taking it from the first and adding back the second
-    /// gives the whole map, without working through every stroke again.
-    static func surroundings(of index: Int, in strokes: [LandStroke]) -> (without: CGPath, later: CGPath) {
-        var without: CGPath = CGMutablePath()
-        var later: CGPath = CGMutablePath()
-        for (other, stroke) in strokes.enumerated() where other != index {
-            without = applying(stroke, to: without)
-            if other > index { later = applying(stroke, to: later) }
-        }
-        return (without, later)
-    }
 }
 
 /// The lines that follow a coast out to sea, as on old maps.
