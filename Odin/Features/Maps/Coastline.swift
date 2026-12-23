@@ -14,8 +14,15 @@ enum Coastline {
 
     /// The outline of a whole stroke. Its pieces overlap, so fill it with the winding rule.
     static func outline(of stroke: LandStroke) -> CGPath {
-        var drawing = LiveOutline()
-        return drawing.outline(of: stroke)
+        guard let river = stroke.river else {
+            var drawing = LiveOutline()
+            return drawing.outline(of: stroke)
+        }
+        let water = CGMutablePath()
+        for line in RiverCourse.lines(through: stroke.points, width: stroke.brush.width, style: river) {
+            water.addPath(outline(of: LandStroke(brush: stroke.brush, points: line)))
+        }
+        return water
     }
 
     /// The outline of a stroke as it grows, keeping the pieces already finished.
@@ -131,13 +138,16 @@ private struct CoastNoise {
         layers.reduce(into: point) { moved, layer in
             let x = point.x / layer.size
             let y = point.y / layer.size
-            moved.x += Self.noise(x, y, seed: layer.seed) * layer.strength
-            moved.y += Self.noise(x, y, seed: layer.seed + 1) * layer.strength
+            moved.x += MapNoise.noise(x, y, seed: layer.seed) * layer.strength
+            moved.y += MapNoise.noise(x, y, seed: layer.seed + 1) * layer.strength
         }
     }
+}
 
+/// Random values that are always the same for the same place, so maps redraw exactly.
+enum MapNoise {
     /// Smooth noise from -1 to 1: random values at whole numbers, blended between.
-    private static func noise(_ x: Double, _ y: Double, seed: Int) -> Double {
+    static func noise(_ x: Double, _ y: Double, seed: Int) -> Double {
         let left = x.rounded(.down)
         let top = y.rounded(.down)
         let across = blend(x - left)
@@ -152,7 +162,7 @@ private struct CoastNoise {
     private static func blend(_ t: Double) -> Double { t * t * (3 - 2 * t) }
 
     /// A fixed random value from -1 to 1 for a whole-numbered place.
-    private static func value(_ column: Int, _ row: Int, _ seed: Int) -> Double {
+    static func value(_ column: Int, _ row: Int, _ seed: Int) -> Double {
         var hash = UInt64(bitPattern: Int64(column)) &* 0x9E37_79B9_7F4A_7C15
         hash ^= UInt64(bitPattern: Int64(row)) &* 0xC2B2_AE3D_27D4_EB4F
         hash ^= UInt64(bitPattern: Int64(seed + 1)) &* 0x1656_67B1_9E37_79F9

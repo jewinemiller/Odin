@@ -17,6 +17,7 @@ enum MapMode: String, CaseIterable {
 enum MapTool: String, CaseIterable {
     case land = "Landmass Brush"
     case eraser = "Eraser"
+    case river = "River"
 }
 
 /// Something done to a map that can be undone and redone.
@@ -36,6 +37,15 @@ final class MapCanvasController: Identifiable {
     /// been done since.
     private var done: [MapChange]
     private var undone: [MapChange] = []
+    /// The points of the river under way after each change to them, so those can be undone too. It
+    /// joins the map's land as one stroke when it's finished.
+    private var riverSteps: [[CGPoint]] = []
+    private var undoneRiverSteps: [[CGPoint]] = []
+    @ObservationIgnored private var riverSeed = MapCanvasController.newRiverSeed()
+    /// How the river under way, and the next, is drawn.
+    @ObservationIgnored var river = RiverSettings() {
+        didSet { if !riverPoints.isEmpty { showRiver(through: riverPoints) } }
+    }
     /// When the ripples last changed, to tell one drag of a slider from the next.
     @ObservationIgnored private var ripplesChanged = Date.distantPast
 
@@ -60,14 +70,15 @@ final class MapCanvasController: Identifiable {
     }
 
     var isBlank: Bool { map.landData == nil && map.drawingData == nil }
-    var canUndo: Bool { isReady && !done.isEmpty }
-    var canRedo: Bool { isReady && !undone.isEmpty }
+    var canUndo: Bool { isReady && !(done.isEmpty && riverSteps.isEmpty) }
+    var canRedo: Bool { isReady && !(riverSteps.isEmpty ? undone.isEmpty && undoneRiverSteps.isEmpty : undoneRiverSteps.isEmpty) }
     /// How large the page's points are on screen.
     var zoom: CGFloat { canvas?.zoomScale ?? 1 }
 
     func makeCanvas() -> MapCanvasView {
         let canvas = MapCanvasView(page: MapPageView(ink: map.drawingData))
         canvas.onStroke = { [weak self] in self?.add($0) }
+        canvas.onWaypoints = { [weak self] in self?.setRiverPoints($0, isFinal: $1) }
         self.canvas = canvas
         canvas.page.styleRipples(ripples)
         workOutLand()
@@ -147,9 +158,63 @@ final class MapCanvasController: Identifiable {
         CoastRipples.lines(around: land, spread: spread)
     }
 
+    // MARK: River
+
+    var riverPoints: [CGPoint] { riverSteps.last ?? [] }
+
+    /// Adds the river to the map. With fewer than two points there is none, so it's dropped.
+    func finishRiver() {
+        guard riverPoints.count > 1 else { return cancelRiver() }
+        let stroke = riverStroke(through: riverPoints)
+        clearRiver()
+        add(stroke)
+    }
+
+    func cancelRiver() {
+        guard !riverSteps.isEmpty || !undoneRiverSteps.isEmpty else { return }
+        clearRiver()
+        showRiver(through: [])
+    }
+
+    private func clearRiver() {
+        riverSteps = []
+        undoneRiverSteps = []
+        riverSeed = Self.newRiverSeed()
+        canvas?.waypoints = []
+    }
+
+    /// Follows points as they're set; `isFinal` once the finger lifts.
+    private func setRiverPoints(_ points: [CGPoint], isFinal: Bool) {
+        if isFinal {
+            riverSteps.append(points)
+            undoneRiverSteps = []
+        }
+        showRiver(through: points)
+    }
+
+    private func showRiver(through points: [CGPoint]) {
+        guard let canvas else { return }
+        canvas.waypoints = points
+        guard points.count > 1 else { return canvas.page.showLand(canvas.land) }
+        canvas.page.showLand(Landmass.applying(riverStroke(through: points), to: canvas.land))
+    }
+
+    private func riverStroke(through points: [CGPoint]) -> LandStroke {
+        var style = river.style
+        style.seed = riverSeed
+        return LandStroke(river: style, brush: river.brush, through: points)
+    }
+
+    private nonisolated static func newRiverSeed() -> Int { Int.random(in: 0..<1_000_000) }
+
     // MARK: Changes
 
+    /// Undoes the last point set for a river under way, or the last change to the map.
     func undo() {
+        if let step = riverSteps.popLast() {
+            undoneRiverSteps.append(step)
+            return showRiver(through: riverPoints)
+        }
         guard canUndo, let change = done.popLast() else { return }
         undone.append(change)
         ripplesChanged = .distantPast
@@ -160,6 +225,10 @@ final class MapCanvasController: Identifiable {
     }
 
     func redo() {
+        if let step = undoneRiverSteps.popLast() {
+            riverSteps.append(step)
+            return showRiver(through: step)
+        }
         guard canRedo, let change = undone.popLast() else { return }
         done.append(change)
         ripplesChanged = .distantPast
@@ -207,8 +276,9 @@ final class MapCanvasController: Identifiable {
         try? map.modelContext?.save()
     }
 
-    /// Saves when the editor closes. A map left blank is discarded.
+    /// Saves when the editor closes, with any river under way. A map left blank is discarded.
     func finish() {
+        finishRiver()
         save()
         guard !map.isDeleted, isBlank else { return }
         map.modelContext?.delete(map)
@@ -231,6 +301,8 @@ struct MapCanvas: UIViewRepresentable {
     let mode: MapMode
     let tool: MapTool
     let brush: LandBrush
+    /// How much of the canvas's foot is covered by controls.
+    let roomBelow: CGFloat
 
     func makeUIView(context: Context) -> MapCanvasView { controller.makeCanvas() }
 
@@ -238,6 +310,7 @@ struct MapCanvas: UIViewRepresentable {
         canvas.mode = mode
         canvas.tool = tool
         canvas.brush = brush
+        canvas.roomBelow = roomBelow
     }
 }
 
@@ -258,10 +331,23 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     }
     /// Called with each finished stroke.
     var onStroke: ((LandStroke) -> Void)?
+    /// The points set for a river under way.
+    var waypoints: [CGPoint] = [] {
+        didSet { page.showWaypoints(waypoints, zoom: zoomScale) }
+    }
+    /// Called with the river's points as one is set or moved, and whether that's done.
+    var onWaypoints: (([CGPoint], Bool) -> Void)?
+    /// How much of the view's foot is covered; the page can be scrolled clear of it.
+    var roomBelow: CGFloat = 0 {
+        didSet { if roomBelow != oldValue { makeRoomBelow() } }
+    }
 
     private static let closestZoom: CGFloat = 8
     /// How far a finger draws, on screen, before a second finger can no longer turn it into a pinch.
     private static let commitDistance: CGFloat = 24
+
+    /// How near a touch must be to a river's point, on screen, to pick it up.
+    private static let waypointReach: CGFloat = 24
 
     private var fittedSize = CGSize.zero
     /// The zoom at which the page just covers the view.
@@ -271,6 +357,9 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private var stroke = LandStroke(brush: LandBrush())
     private var strokeOutline = Coastline.LiveOutline()
     private var strokeStart = CGPoint.zero
+    /// Which of the river's points is being set or moved, and what they were before.
+    private var heldWaypoint: Int?
+    private var waypointsBefore: [CGPoint] = []
     /// Whether the stroke is certain, so panning and zooming are held off until it ends.
     private var isCommitted = false
 
@@ -301,7 +390,9 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         // The pencil takes over from a palm that landed first.
         let isPencil = touch.type == .pencil
         guard drawingTouch == nil || (isPencil && drawingTouch?.type != .pencil) else { return }
+        if drawingTouch != nil { endStroke(keeping: false) }
         drawingTouch = touch
+        if tool == .river { holdWaypoint(at: touch.preciseLocation(in: page)) }
         stroke = LandStroke(brush: brush, isEraser: tool == .eraser)
         strokeOutline = Coastline.LiveOutline()
         strokeStart = touch.location(in: window)
@@ -330,7 +421,25 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         endStroke(keeping: isCommitted)
     }
 
+    /// Picks up the river's point under a touch, or sets a new one at its end.
+    private func holdWaypoint(at place: CGPoint) {
+        waypointsBefore = waypoints
+        func distance(_ index: Int) -> CGFloat { hypot(waypoints[index].x - place.x, waypoints[index].y - place.y) }
+        let nearest = waypoints.indices.min { distance($0) < distance($1) }
+        if let nearest, distance(nearest) * zoomScale < Self.waypointReach {
+            heldWaypoint = nearest
+            return
+        }
+        waypoints.append(place)
+        heldWaypoint = waypoints.count - 1
+    }
+
     private func extendStroke(with touch: UITouch, event: UIEvent?) {
+        if let heldWaypoint {
+            waypoints[heldWaypoint] = touch.preciseLocation(in: page)
+            onWaypoints?(waypoints, false)
+            return
+        }
         for step in event?.coalescedTouches(for: touch) ?? [touch] {
             stroke.add(step.preciseLocation(in: page))
         }
@@ -342,6 +451,11 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private func endStroke(keeping isKept: Bool) {
         drawingTouch = nil
         setCommitted(false)
+        if heldWaypoint != nil {
+            heldWaypoint = nil
+            onWaypoints?(isKept ? waypoints : waypointsBefore, isKept)
+            return
+        }
         guard isKept else { return page.showLand(land) }
         onStroke?(stroke)
     }
@@ -356,7 +470,10 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { page }
 
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { centrePage() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centrePage()
+        if !waypoints.isEmpty { page.showWaypoints(waypoints, zoom: zoomScale) }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -398,7 +515,14 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private func centrePage() {
         let side = max((bounds.width - MapPage.size.width * zoomScale) / 2, 0)
         let above = max((bounds.height - MapPage.size.height * zoomScale) / 2, 0)
-        let inset = UIEdgeInsets(top: above, left: side, bottom: above, right: side)
+        let inset = UIEdgeInsets(top: above, left: side, bottom: max(above, roomBelow), right: side)
         if inset != contentInset { contentInset = inset }
+    }
+
+    /// Lets the page scroll clear of controls over its foot, and settles it back once they go.
+    private func makeRoomBelow() {
+        centrePage()
+        let lowest = max(contentSize.height - bounds.height + contentInset.bottom, -contentInset.top)
+        if contentOffset.y > lowest { contentOffset.y = lowest }
     }
 }
