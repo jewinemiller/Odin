@@ -15,9 +15,11 @@ enum RiverBanks {
     }
 
     /// The outline of a river's water. Its pieces overlap, so fill it with the winding rule.
-    static func outline(of channels: [[RiverPlace]], brush: LandBrush) -> CGPath {
+    static func outline(of river: RiverNetwork) -> CGPath {
         let outline = CGMutablePath()
-        for channel in channels { outline.addPath(self.outline(along: channel, brush: brush)) }
+        for (channel, course) in zip(river.channels, river.courses) {
+            outline.addPath(self.outline(along: course, brush: channel.brush))
+        }
         return outline
     }
 
@@ -61,6 +63,15 @@ enum RiverBanks {
     /// The outline of a piece of the river, rounded at both ends, before it's roughened.
     private static func smooth(_ piece: ArraySlice<Section>) -> CGPath {
         let path = CGMutablePath()
+        var lastRound: CGPoint?
+
+        /// Skips any so near the last that it would hardly show, as merging many is slow.
+        func round(at place: RiverPlace) {
+            if let lastRound, lastRound.distance(to: place.point) < place.brush.width * 0.15 { return }
+            lastRound = place.point
+            addRound(at: place, to: path)
+        }
+
         var start = piece.startIndex
         while start < piece.endIndex - 1 {
             var end = start
@@ -70,8 +81,8 @@ enum RiverBanks {
                 path.closeSubpath()
             }
             // The outside of a turn too sharp for its banks is rounded like an end.
-            addRound(at: piece[start].place, to: path)
-            addRound(at: piece[end].place, to: path)
+            round(at: piece[start].place)
+            round(at: piece[end].place)
             start = max(end, start + 1)
         }
         if let last = piece.last { addRound(at: last.place, to: path) }

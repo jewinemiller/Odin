@@ -53,10 +53,15 @@ struct BrushControls: View {
         }
     }
 
+    private var riverWidthTitle: String {
+        if controller.river.segment != nil { return "Segment Width" }
+        return controller.river.isBranch ? "Branch Width" : "River Width"
+    }
+
     private var sliders: some View {
         HStack(spacing: 16) {
             if tool == .river {
-                MapSlider(title: controller.selectedSegment == nil ? "River Width" : "Segment Width", value: $riverBrush.width, range: RiverStyle.widths)
+                MapSlider(title: riverWidthTitle, value: $riverBrush.width, range: RiverStyle.widths)
                 MapSlider(title: "Bank Roughness", value: $riverBrush.roughness, range: 0...1)
             } else {
                 MapSlider(title: "Brush Size", value: $brush.width, range: LandBrush.widths) { isAdjusting = $0 }
