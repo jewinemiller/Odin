@@ -246,7 +246,6 @@ final class MapCanvasController: Identifiable {
         selectRiverPoint(nil)
         riverSeed = Self.newRiverSeed()
         canvas?.waypoints = []
-        guard editedRiver != nil else { return }
         editedRiver = nil
         river = .saved
     }
@@ -277,12 +276,11 @@ final class MapCanvasController: Identifiable {
         guard let strokes, let land = canvas?.land else { return nil }
         var found: (index: Int, distance: CGFloat)?
         for (index, stroke) in strokes.enumerated() where stroke.river != nil {
-            let distances = stroke.course.map { (point: $0, distance: hypot($0.x - place.x, $0.y - place.y)) }
+            let distances = stroke.course.map { (point: $0.point, distance: max(hypot($0.point.x - place.x, $0.point.y - place.y) - $0.width / 2, 0)) }
             guard let nearest = distances.min(by: { $0.distance < $1.distance }) else { continue }
-            let distance = max(nearest.distance - stroke.brush.width / 2, 0)
             // Land drawn over a river hides it. Of rivers that cross, the latest is picked.
-            guard distance < reach, distance <= found?.distance ?? reach, !land.contains(nearest.point) else { continue }
-            found = (index, distance)
+            guard nearest.distance < reach, nearest.distance <= found?.distance ?? reach, !land.contains(nearest.point) else { continue }
+            found = (index, nearest.distance)
         }
         return found?.index
     }
@@ -294,7 +292,7 @@ final class MapCanvasController: Identifiable {
         undoneRiverSteps = []
         editedRiver = EditedRiver(index: index, original: stroke)
         riverSeed = style.seed
-        river = RiverSettings(brush: stroke.brush, style: RiverStyle(meander: style.meander))
+        river = RiverSettings(brush: stroke.brush, style: style)
         riverSteps = [stroke.points]
         showRiver(through: stroke.points)
 
@@ -331,7 +329,7 @@ final class MapCanvasController: Identifiable {
         canvas.waypoints = points
         guard points.count > 1 else { return canvas.page.showLand(canvas.land) }
         let stroke = riverStroke(through: points)
-        canvas.riverCourse = stroke.course
+        canvas.riverCourse = stroke.course.map(\.point)
         // Until an edited river's surroundings are worked out the map shows it as it was.
         guard let land = editedRiver == nil ? canvas.land : editedRiver?.surroundings else { return }
         canvas.page.showLand(Landmass.applying(stroke, to: land))

@@ -8,8 +8,28 @@ import Foundation
 /// Everything random comes from the river's seed and is laid out from its source, so adding a point
 /// at the end leaves the rest as it was. Changing the numbers here redraws every saved river.
 enum RiverCourse {
+    /// Every place along the river, close together and evenly spaced, from the first point set for it
+    /// to the last.
+    static func places(through points: [CGPoint], brush: LandBrush, style: RiverStyle) -> [RiverPlace] {
+        let line = line(through: points, width: brush.width, style: style)
+        guard line.count > 1 else { return line.map { RiverPlace(point: $0, width: brush.width) } }
+        let path = RiverPath(line, spacing: Coastline.step(for: brush))
+        return zip(path.points, path.distances).map { point, along in
+            let part = along / path.length
+            return RiverPlace(point: point, width: width(downstream: style.isReversed ? 1 - part : part, brush: brush, style: style))
+        }
+    }
+
+    /// How wide the river is part of the way (0 to 1) from its source to its mouth, where it's at its
+    /// full width. It grows quickest near the source, as rivers do.
+    private static func width(downstream part: Double, brush: LandBrush, style: RiverStyle) -> Double {
+        let full = brush.width
+        let source = max(full * (1 - 0.92 * style.widening), min(full, 0.8))
+        return source + (full - source) * pow(part, 0.8)
+    }
+
     /// The middle of the river's water.
-    static func line(through points: [CGPoint], width: Double, style: RiverStyle) -> [CGPoint] {
+    private static func line(through points: [CGPoint], width: Double, style: RiverStyle) -> [CGPoint] {
         guard points.count > 1 else { return points }
         let path = RiverPath(curve(through: points))
         guard style.meander > 0.02 else { return path.points }
@@ -101,11 +121,17 @@ enum RiverCourse {
 }
 
 extension LandStroke {
-    /// The line down its middle: for a river, where it really runs rather than the points set for it.
-    var course: [CGPoint] {
-        guard let river else { return points }
-        return RiverCourse.line(through: points, width: brush.width, style: river)
+    /// Where a river really runs, rather than the points set for it. Empty for anything else.
+    var course: [RiverPlace] {
+        guard let river else { return [] }
+        return RiverCourse.places(through: points, brush: brush, style: river)
     }
+}
+
+/// A place along a river: the middle of its water, and how wide it is there.
+struct RiverPlace {
+    let point: CGPoint
+    let width: Double
 }
 
 /// A path that can be measured along: points evenly spaced on it, and places beside it.
@@ -114,11 +140,11 @@ private struct RiverPath {
     let length: Double
     private let spacing: Double
 
-    init(_ line: [CGPoint]) {
+    init(_ line: [CGPoint], spacing usualSpacing: Double = 2) {
         var lengths = [0.0]
         for (a, b) in zip(line, line.dropFirst()) { lengths.append(lengths[lengths.count - 1] + hypot(b.x - a.x, b.y - a.y)) }
         length = max(lengths[lengths.count - 1], 0.01)
-        let count = max(Int(length / 2), 1)
+        let count = max(Int(length / usualSpacing), 1)
         spacing = length / Double(count)
         var even: [CGPoint] = []
         var index = 0

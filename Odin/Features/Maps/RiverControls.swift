@@ -13,12 +13,17 @@ struct RiverSettings: Codable, Equatable {
             guard let data = UserDefaults.standard.data(forKey: key) else { return RiverSettings() }
             return (try? JSONDecoder().decode(RiverSettings.self, from: data)) ?? RiverSettings()
         }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: key) }
+        set {
+            var kept = newValue
+            // Which way it flows is one river's own.
+            kept.style.isReversed = false
+            UserDefaults.standard.set(try? JSONEncoder().encode(kept), forKey: key)
+        }
     }
 }
 
 /// Shown over the foot of the map while the river tool is in use: what to do next, how the river
-/// winds, and buttons to remove the selected point, finish the river, drop the
+/// winds and widens, and buttons to remove the selected point, finish the river, drop the
 /// changes, or delete a river being edited. The river's width and roughness are in the strip below.
 struct RiverControls: View {
     let controller: MapCanvasController
@@ -47,7 +52,16 @@ struct RiverControls: View {
             }
             .font(.odinHeadline)
             .frame(minHeight: 36)
-            MapSlider(title: "Meander", value: $style.meander, range: 0...1)
+            HStack(spacing: 16) {
+                MapSlider(title: "Meander", value: $style.meander, range: 0...1)
+                MapSlider(title: "Widening", value: $style.widening, range: 0...1)
+                Button("Reverse Flow", systemImage: "arrow.left.arrow.right") { style.isReversed.toggle() }
+                    .labelStyle(.iconOnly)
+                    .font(.odinHeadline)
+                    .frame(minWidth: 36, minHeight: 44)
+                    .contentShape(.rect)
+                    .disabled(style.widening == 0 || pointCount < 2)
+            }
         }
         .frame(maxWidth: 720)
         .padding(.horizontal, 16)

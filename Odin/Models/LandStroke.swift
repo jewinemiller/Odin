@@ -18,8 +18,26 @@ struct RiverStyle: Codable, Equatable, Sendable {
 
     /// From 0, following its path closely, to 1, winding in wide bends and straying from the path.
     var meander = 0.4
+    /// From 0, as wide at its source as at its mouth, to 1, growing from a thin stream.
+    var widening = 0.0
+    /// Whether it flows to the first point set for it rather than from it.
+    var isReversed = false
     /// Picks this river's bends from all it could have, so they hold still while it's adjusted.
     var seed = 0
+}
+
+extension RiverStyle {
+    /// Reads a river saved by any version of the app. One saved before a setting was added has it
+    /// off, so it looks as it did; without this the whole map couldn't be read.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            meander: try saved.decode(Double.self, forKey: .meander),
+            widening: try saved.decodeIfPresent(Double.self, forKey: .widening) ?? 0,
+            isReversed: try saved.decodeIfPresent(Bool.self, forKey: .isReversed) ?? false,
+            seed: try saved.decode(Int.self, forKey: .seed)
+        )
+    }
 }
 
 /// One stroke of the land brush or the eraser, or a river. Only its path and brush are saved; the coast is worked out from
