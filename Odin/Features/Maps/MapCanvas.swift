@@ -19,6 +19,12 @@ enum MapTool: String, CaseIterable {
     case eraser = "Eraser"
 }
 
+/// Something done to a map that can be undone and redone.
+private enum MapChange {
+    case stroke(LandStroke)
+    case ripples(from: RippleStyle, to: RippleStyle)
+}
+
 /// Holds a map's land while it's being edited: adds strokes, undoes them, sets its
 /// ripples, and saves once drawing pauses. Make one when a map is opened, not in a view's `init`, as it reads the whole map.
 @MainActor
@@ -26,7 +32,12 @@ enum MapTool: String, CaseIterable {
 final class MapCanvasController: Identifiable {
     /// The map's land; nil when it can't be read, and then it is left untouched.
     private(set) var strokes: [LandStroke]?
-    private var undone: [LandStroke] = []
+    /// Every change that can be undone, oldest first: the strokes the map opened with, then all that's
+    /// been done since.
+    private var done: [MapChange]
+    private var undone: [MapChange] = []
+    /// When the ripples last changed, to tell one drag of a slider from the next.
+    @ObservationIgnored private var ripplesChanged = Date.distantPast
 
     @ObservationIgnored let map: WorldMap
     @ObservationIgnored private weak var canvas: MapCanvasView?
@@ -35,19 +46,21 @@ final class MapCanvasController: Identifiable {
     private nonisolated static let stagesKept = 30
     /// False while the land is being worked out from all of its strokes; nothing can change then.
     private var isReady = false
-    @ObservationIgnored private var pendingRipples: Task<Void, Never>?
-    /// Whether the ripple lines on the canvas are those of the land as it is.
+    /// Whether the latest ripple lines worked out, or being worked out, suit the land and style as they are.
     @ObservationIgnored private var ripplesAreCurrent = false
+    @ObservationIgnored private var isMakingRipples = false
     @ObservationIgnored private var hasChanges = false
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
 
     init(map: WorldMap) {
         self.map = map
-        strokes = WorldMap.land(from: map.landData)
+        let strokes = WorldMap.land(from: map.landData)
+        self.strokes = strokes
+        done = (strokes ?? []).map { .stroke($0) }
     }
 
     var isBlank: Bool { map.landData == nil && map.drawingData == nil }
-    var canUndo: Bool { isReady && !(strokes ?? []).isEmpty }
+    var canUndo: Bool { isReady && !done.isEmpty }
     var canRedo: Bool { isReady && !undone.isEmpty }
     /// How large the page's points are on screen.
     var zoom: CGFloat { canvas?.zoomScale ?? 1 }
@@ -56,7 +69,7 @@ final class MapCanvasController: Identifiable {
         let canvas = MapCanvasView(page: MapPageView(ink: map.drawingData))
         canvas.onStroke = { [weak self] in self?.add($0) }
         self.canvas = canvas
-        canvas.page.rippleCount = rippleCount
+        canvas.page.styleRipples(ripples)
         workOutLand()
         return canvas
     }
@@ -86,54 +99,79 @@ final class MapCanvasController: Identifiable {
 
     // MARK: Ripples
 
-    var rippleCount: Int { map.rippleCount }
+    var ripples: RippleStyle { map.ripples }
 
-    /// Sets how many ripple lines follow every coast of the map, drawn already or yet to be.
-    func setRippleCount(_ count: Int) {
-        guard count != map.rippleCount else { return }
-        map.rippleCount = count
-        canvas?.page.rippleCount = count
+    /// Changes the ripples off every coast of the map, drawn already or yet to be. Changes in quick
+    /// succession, as while dragging a slider, are undone as one.
+    func setRipples(_ style: RippleStyle) {
+        let old = ripples
+        guard isReady, style != old else { return }
+        let isSameDrag = Date().timeIntervalSince(ripplesChanged) < 1
+        ripplesChanged = Date()
+        if isSameDrag, undone.isEmpty, case .ripples(let start, _) = done.last {
+            done[done.count - 1] = .ripples(from: start, to: style)
+        } else {
+            done.append(.ripples(from: old, to: style))
+        }
+        undone = []
+        apply(style)
+    }
+
+    private func apply(_ style: RippleStyle) {
+        if style.spread != ripples.spread { ripplesAreCurrent = false }
+        map.ripples = style
+        canvas?.page.styleRipples(style)
         updateRipples()
         changed()
     }
 
-    /// Works out every line, however many show, so changing how many is instant.
+    /// Works out every line, however many show, so changing how many is instant. If the land or
+    /// spread changes meanwhile it goes again afterwards, so lines keep up with a slider being dragged.
     private func updateRipples() {
-        guard rippleCount > 0, !ripplesAreCurrent, let current = canvas?.land else { return }
-        // Safe to use off the main thread, as a path is never changed once it's the map's land.
-        nonisolated(unsafe) let land = current
-        pendingRipples?.cancel()
-        pendingRipples = Task {
-            let lines = await Self.ripples(around: land)
-            guard !Task.isCancelled else { return }
-            canvas?.page.showRipples(lines, around: land)
-            ripplesAreCurrent = true
+        guard ripples.count > 0, !ripplesAreCurrent, !isMakingRipples else { return }
+        isMakingRipples = true
+        Task {
+            while !ripplesAreCurrent, let current = canvas?.land {
+                ripplesAreCurrent = true
+                // Safe to use off the main thread, as a path is never changed once it's the map's land.
+                nonisolated(unsafe) let land = current
+                let lines = await Self.ripples(around: land, spread: ripples.spread)
+                canvas?.page.showRipples(lines, around: land)
+            }
+            isMakingRipples = false
         }
     }
 
     @concurrent
-    private static func ripples(around land: CGPath) async -> [CGPath] {
-        CoastRipples.lines(around: land)
+    private static func ripples(around land: CGPath, spread: Double) async -> [CGPath] {
+        CoastRipples.lines(around: land, spread: spread)
     }
 
     // MARK: Changes
 
     func undo() {
-        guard canUndo, let last = strokes?.popLast() else { return }
-        undone.append(last)
-        stages.removeLast()
-        changed()
-        guard stages.isEmpty, canUndo else { return showLand() }
-        workOutLand()
+        guard canUndo, let change = done.popLast() else { return }
+        undone.append(change)
+        ripplesChanged = .distantPast
+        switch change {
+        case .stroke: removeLastStroke()
+        case .ripples(let old, _): apply(old)
+        }
     }
 
     func redo() {
-        guard canRedo, let stroke = undone.popLast() else { return }
-        append(stroke)
+        guard canRedo, let change = undone.popLast() else { return }
+        done.append(change)
+        ripplesChanged = .distantPast
+        switch change {
+        case .stroke(let stroke): append(stroke)
+        case .ripples(_, let new): apply(new)
+        }
     }
 
     private func add(_ stroke: LandStroke) {
         undone = []
+        done.append(.stroke(stroke))
         append(stroke)
     }
 
@@ -143,6 +181,14 @@ final class MapCanvasController: Identifiable {
         if stages.count > Self.stagesKept { stages.removeFirst() }
         showLand()
         changed()
+    }
+
+    private func removeLastStroke() {
+        strokes?.removeLast()
+        stages.removeLast()
+        changed()
+        guard stages.isEmpty, strokes?.isEmpty == false else { return showLand() }
+        workOutLand()
     }
 
     private func changed() {

@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The strip under a map: whether dragging pans or draws, the tools, and the brush's settings. It stays
+/// The strip under a map: whether dragging pans or draws, the tools, the brush's settings, and undo and redo. It stays
 /// the same height in both modes, so switching never resizes the map.
 struct BrushControls: View {
+    let controller: MapCanvasController
     @Binding var mode: MapMode
     @Binding var tool: MapTool
     @Binding var brush: LandBrush
@@ -12,10 +13,13 @@ struct BrushControls: View {
     var body: some View {
         // One row where there's room for it, otherwise the sliders go beneath the tools.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { tools; sliders }
-            VStack(alignment: .leading, spacing: 8) { tools; sliders }
+            HStack(spacing: 12) { tools; sliders; history }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) { tools; Spacer(minLength: 0); history }
+                sliders
+            }
         }
-        .frame(maxWidth: 640)
+        .frame(maxWidth: 720)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
@@ -34,6 +38,15 @@ struct BrushControls: View {
             .labelsHidden()
             .frame(width: 92)
             ForEach(MapTool.allCases, id: \.self, content: toolButton)
+        }
+    }
+
+    private var history: some View {
+        HStack(spacing: 4) {
+            MapButton(title: "Undo", systemImage: "arrow.uturn.backward", action: controller.undo)
+                .disabled(!controller.canUndo)
+            MapButton(title: "Redo", systemImage: "arrow.uturn.forward", action: controller.redo)
+                .disabled(!controller.canRedo)
         }
     }
 
@@ -138,36 +151,76 @@ private struct LandDab: View {
     }
 }
 
-/// The setting for how many ripple lines follow the map's coasts.
+/// An icon button in the bars around a map.
+struct MapButton: View {
+    let title: String
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, systemImage: systemImage, action: action)
+            .labelStyle(.iconOnly)
+            .font(.title3)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+    }
+}
+
+/// The settings for the ripple lines off the map's coasts.
 struct RippleControls: View {
     let controller: MapCanvasController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Coast Ripples")
-                    .font(.odinHeadline)
-                    .foregroundStyle(Color.odinInk)
-                Spacer()
-                Text(amount)
-                    .font(.odinCaption)
-                    .foregroundStyle(Color.odinInkFaded)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Coast Ripples")
+                .font(.odinHeadline)
+                .foregroundStyle(Color.odinInk)
+            slider("Lines", amount: style.count == 0 ? "Off" : "\(style.count)") {
+                Slider(value: count, in: 0...Double(CoastRipples.distances.count), step: 1) { Text("Lines") }
             }
-            Slider(value: count, in: 0...Double(CoastRipples.distances.count), step: 1) { Text("Coast Ripples") }
+            Group {
+                slider("Vertical Distance", amount: style.spread.formatted(.number.precision(.fractionLength(1))) + "×") {
+                    Slider(value: value(\.spread), in: RippleStyle.spreads) { Text("Vertical Distance") }
+                }
+                slider("Horizontal Distance", amount: style.gap < 1 ? "Unbroken" : "\(Int(style.gap))") {
+                    Slider(value: value(\.gap), in: RippleStyle.gaps) { Text("Horizontal Distance") }
+                }
+            }
+            .disabled(style.count == 0)
+            .opacity(style.count == 0 ? 0.4 : 1)
         }
         .padding(16)
-        .frame(width: 260)
+        .frame(width: 280)
     }
 
-    private var amount: String {
-        switch controller.rippleCount {
-        case 0: "Off"
-        case 1: "1 line"
-        case let count: "\(count) lines"
+    private var style: RippleStyle { controller.ripples }
+
+    private func slider(_ title: String, amount: String, @ViewBuilder slider: () -> some View) -> some View {
+        VStack(spacing: 2) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(amount)
+                    .monospacedDigit()
+            }
+            .font(.odinCaption)
+            .foregroundStyle(Color.odinInkFaded)
+            .accessibilityHidden(true)
+            slider()
         }
     }
 
     private var count: Binding<Double> {
-        Binding { Double(controller.rippleCount) } set: { controller.setRippleCount(Int($0)) }
+        Binding { Double(style.count) } set: { value(\.count).wrappedValue = Int($0) }
+    }
+
+    private func value<Value>(_ part: WritableKeyPath<RippleStyle, Value>) -> Binding<Value> {
+        Binding {
+            style[keyPath: part]
+        } set: {
+            var changed = style
+            changed[keyPath: part] = $0
+            controller.setRipples(changed)
+        }
     }
 }

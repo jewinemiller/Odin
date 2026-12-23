@@ -43,7 +43,7 @@ struct MapEditor: View {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .horizontal)
-            BrushControls(mode: $mode, tool: $tool, brush: brush, isAdjusting: $isAdjustingBrush)
+            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)
@@ -100,29 +100,17 @@ struct MapEditor: View {
 
     private var bar: some View {
         HStack(spacing: 4) {
-            barButton("Undo", systemImage: "arrow.uturn.backward", action: controller.undo)
-                .disabled(!controller.canUndo)
-            barButton("Redo", systemImage: "arrow.uturn.forward", action: controller.redo)
-                .disabled(!controller.canRedo)
-            subjectPicker
-                .frame(maxWidth: .infinity)
-            barButton("Coast Ripples", systemImage: "water.waves") { showsRipples = true }
+            MapButton(title: "Coast Ripples", systemImage: "water.waves") { showsRipples = true }
                 .popover(isPresented: $showsRipples) {
                     RippleControls(controller: controller)
                         .presentationCompactAdaptation(.popover)
                 }
-            barButton("Done", systemImage: "checkmark") { dismiss() }
+            subjectPicker
+                .frame(maxWidth: .infinity)
+            MapButton(title: "Done", systemImage: "checkmark") { dismiss() }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 4)
         .overlay(alignment: .bottom) { OdinHairline() }
-    }
-
-    private func barButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        Button(title, systemImage: systemImage, action: action)
-            .labelStyle(.iconOnly)
-            .font(.title3)
-            .frame(width: 44, height: 44)
-            .contentShape(.rect)
     }
 }
