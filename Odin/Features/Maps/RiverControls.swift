@@ -50,7 +50,7 @@ struct RiverControls: View {
                     .font(.odinHeadline)
                     .frame(minWidth: 44, minHeight: 36)
                     .contentShape(.rect)
-                    .disabled(isSegment || style.widening == 0 || pointCount < 2)
+                    .disabled(isSegment || !controller.riverWidens)
             }
             sliders
         }
@@ -102,10 +102,9 @@ struct RiverControls: View {
     private var sliders: some View {
         HStack(spacing: 12) {
             MapSlider(title: "Meander", value: $style.meander, range: RiverStyle.meanders, minWidth: 90)
-            // Within a segment, widening is a matter of the widths either side.
-            if !isSegment { MapSlider(title: "Widening", value: $style.widening, range: 0...1, minWidth: 90) }
+            MapSlider(title: "Widening", value: $style.widening, range: RiverStyle.widenings, minWidth: 90)
             MapSlider(title: "Widening Speed", value: $style.wideningSpeed, range: 0...1, minWidth: 90)
-                .disabled(!isSegment && !controller.riverChangesWidth)
+                .disabled(style.widening == 0)
         }
     }
 
