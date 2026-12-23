@@ -2,17 +2,18 @@ import CoreGraphics
 import Foundation
 
 /// Works out where a river runs from the few points set for it: a smooth path through them, which
-/// wanders off by the river's deviation, and which the river then winds along by its meander.
+/// strays to either side in long sweeps, and which the river then winds along in bends. Its meander
+/// sets how much of both.
 ///
 /// Everything random comes from the river's seed and is laid out from its source, so adding a point
 /// at the end leaves the rest as it was. Changing the numbers here redraws every saved river.
 enum RiverCourse {
-    /// The river itself, then any oxbow lakes beside it. Each is the middle of its water.
-    static func lines(through points: [CGPoint], width: Double, style: RiverStyle) -> [[CGPoint]] {
-        guard points.count > 1 else { return [points] }
-        let path = wander(RiverPath(curve(through: points)), style: style)
-        guard style.meander > 0.02 else { return [path.points] }
-        return meander(along: path, width: width, style: style)
+    /// The middle of the river's water.
+    static func line(through points: [CGPoint], width: Double, style: RiverStyle) -> [CGPoint] {
+        guard points.count > 1 else { return points }
+        let path = RiverPath(curve(through: points))
+        guard style.meander > 0.02 else { return path.points }
+        return meander(along: wander(path, style: style), width: width, style: style)
     }
 
     /// A smooth curve passing through every point (Catmull–Rom).
@@ -33,13 +34,12 @@ enum RiverCourse {
         return curve
     }
 
-    // MARK: Deviation
+    // MARK: Straying
 
     /// Pushes the path to either side in long sweeps, but holds it to where it starts and ends.
     private static func wander(_ path: RiverPath, style: RiverStyle) -> RiverPath {
-        guard style.deviation > 0 else { return path }
         let sweep = 110.0
-        let reach = 75 * style.deviation
+        let reach = 20 * style.meander
         return RiverPath(path.distances.map { along in
             let fromEnd = min(along, path.length - along)
             let hold = min(fromEnd / 70, 1)
@@ -52,43 +52,32 @@ enum RiverCourse {
 
     /// Winds back and forth along a path, one bend after another on alternate sides. A bend leaves
     /// the path at an angle and swings round to come back at the same angle, which is the shape real
-    /// meanders take; past a right angle it loops back on itself.
-    private static func meander(along path: RiverPath, width: Double, style: RiverStyle) -> [[CGPoint]] {
-        let usualLength = (width + 2) * (5.5 - 1.8 * style.meander)
+    /// meanders take. The angle stays under a right angle, so the river never doubles back.
+    private static func meander(along path: RiverPath, width: Double, style: RiverStyle) -> [CGPoint] {
+        let usualLength = (width * 0.6 + 5) * (5.5 - style.meander)
         var river: [CGPoint] = []
-        var oxbows: [[CGPoint]] = []
         var start = 0.0
         var bend = 0
 
         /// From 0 to 1, fixed for each bend and purpose.
         func random(_ bend: Int, _ purpose: Int) -> Double { (MapNoise.value(bend, purpose, style.seed) + 1) / 2 }
-        func isCutOff(_ bend: Int) -> Bool { bend > 0 && random(bend, 3) < (style.meander - 0.5) * 0.5 }
         func angle(_ bend: Int) -> Double {
-            if isCutOff(bend) { return 0.3 }
-            let angle = style.meander * (1.1 + 0.95 * random(bend, 1))
+            let angle = style.meander * (0.55 + 0.45 * random(bend, 1))
             return bend == 0 ? angle * 0.5 : angle
         }
 
         while start < path.length {
             var length = usualLength * (0.75 + 0.5 * random(bend, 2))
-            let isLast = path.length - start < length * 1.6
-            if isLast { length = path.length - start }
+            if path.length - start < length * 1.6 { length = path.length - start }
             let side: Double = bend.isMultiple(of: 2) ? 1 : -1
 
-            func place(_ shape: [CGPoint]) -> [CGPoint] {
-                shape.map { path.place(along: start + $0.x * length, across: $0.y * length * side) }
-            }
-
-            river += place(bendShape(from: angle(bend), to: angle(bend + 1)))
-            if isCutOff(bend), !isLast {
-                // The loop the river used to take, short of where it would meet the river again.
-                let clear = 0.12 + 1.7 * width / length
-                oxbows.append(place(bendShape(from: 1.95, to: 1.95).filter { $0.y > clear }))
+            river += bendShape(from: angle(bend), to: angle(bend + 1)).map {
+                path.place(along: start + $0.x * length, across: $0.y * length * side)
             }
             start += length
             bend += 1
         }
-        return [river] + oxbows.filter { $0.count > 6 }
+        return river
     }
 
     /// One bend, from (0, 0) to (1, 0), leaving at one angle and coming back at another.
