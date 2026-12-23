@@ -74,8 +74,11 @@ final class MapPageView: UIView {
     private let strokeLand = CAShapeLayer()
     // A river under way: the channel being changed, and the rest of it fainter beneath.
     private let otherCourses = CAShapeLayer()
+    private let otherTethers = CAShapeLayer()
     private let otherDots = CAShapeLayer()
     private let courseLine = CAShapeLayer()
+    /// From each point to where the river passes it, ending in a small dot there.
+    private let tethers = CAShapeLayer()
     private let courseDots = CAShapeLayer()
     private let selectedDot = CAShapeLayer()
     /// Down the middle of the river's selected segment.
@@ -111,17 +114,19 @@ final class MapPageView: UIView {
         addFill(land, color: .odinLand)
         addFill(strokeLand, color: .odinLand)
         addLine(otherCourses, width: 1, color: .odinEmber.opacity(0.6))
+        addTethers(otherTethers, opacity: 0.6)
         addFill(otherDots, color: .odinVellum)
         otherDots.strokeColor = UIColor(Color.odinEmber).cgColor
         addLine(courseLine, width: 1, color: .odinEmber)
         addLine(segmentLine, width: 1, color: .odinGoldLeaf)
         segmentLine.lineCap = .round
+        addTethers(tethers, opacity: 0.9)
         addFill(courseDots, color: .odinEmber)
         courseDots.strokeColor = UIColor(Color.odinVellum).cgColor
         addFill(selectedDot, color: .odinGoldLeaf)
         selectedDot.strokeColor = UIColor(Color.odinEmber).cgColor
         // Above any pen strokes, which are a view of their own.
-        for mark in [otherCourses, otherDots, courseLine, segmentLine, courseDots, selectedDot] { mark.zPosition = 1 }
+        for mark in [otherCourses, otherTethers, otherDots, courseLine, segmentLine, tethers, courseDots, selectedDot] { mark.zPosition = 1 }
         guard let picture = MapPage.inkPicture(ink, scale: 3) else { return }
         let inkView = UIImageView(image: picture)
         inkView.frame = bounds
@@ -143,6 +148,12 @@ final class MapPageView: UIView {
     private func addFill(_ fill: CAShapeLayer, color: Color) {
         fill.fillColor = UIColor(color).cgColor
         layer.addSublayer(fill)
+    }
+
+    private func addTethers(_ tethers: CAShapeLayer, opacity: Float) {
+        addFill(tethers, color: .odinEmber)
+        tethers.strokeColor = UIColor(Color.odinEmber).cgColor
+        tethers.opacity = opacity
     }
 
     /// Shows the land, in place of any stroke under way.
@@ -172,12 +183,15 @@ final class MapPageView: UIView {
     }
 
     /// Marks where a river under way and all of its branches run, and the points set for them, the
-    /// same size on screen at any zoom. The channel being changed stands out, with its selected
-    /// segment and point. Clears the marks when there's no river.
+    /// same size on screen at any zoom. Each point is tied to where the river passes it. The channel
+    /// being changed stands out, with its selected segment and point. Clears the marks when there's
+    /// no river.
     func showRiver(_ river: ShownRiver?, zoom: CGFloat) {
         let others = CGMutablePath()
+        let othersTies = CGMutablePath()
         let othersDots = CGMutablePath()
         let course = CGMutablePath()
+        let ties = CGMutablePath()
         let dots = CGMutablePath()
         let selected = CGMutablePath()
         let segment = CGMutablePath()
@@ -188,13 +202,21 @@ final class MapPageView: UIView {
         func addDot(at point: CGPoint, radius: CGFloat, to path: CGMutablePath) {
             path.addEllipse(in: CGRect(x: point.x - radius / zoom, y: point.y - radius / zoom, width: radius * 2 / zoom, height: radius * 2 / zoom))
         }
+        func addTies(of channel: Int, in network: RiverNetwork, to path: CGMutablePath) {
+            for (point, anchor) in zip(network.channels[channel].points, network.anchors(of: channel)) {
+                path.addLines(between: [point, anchor])
+                addDot(at: anchor, radius: 2, to: path)
+            }
+        }
 
         if let river {
             for (index, channel) in river.network.channels.enumerated() where index != river.channel {
                 addLine(through: river.network.courses[index], to: others)
+                addTies(of: index, in: river.network, to: othersTies)
                 for point in channel.points { addDot(at: point, radius: 4.5, to: othersDots) }
             }
             addLine(through: river.course, to: course)
+            if !river.points.isEmpty { addTies(of: river.channel, in: river.network, to: ties) }
             addLine(through: river.course.filter { $0.segment == river.segment }, to: segment)
             for (index, point) in river.points.enumerated() {
                 let isSelected = index == river.point
@@ -209,7 +231,7 @@ final class MapPageView: UIView {
             }
             segmentLine.path = segment
             segmentLine.lineWidth = 3 / zoom
-            for (marks, path, width) in [(otherDots, othersDots, 1.5), (courseDots, dots, 1.5), (selectedDot, selected, 2.5)] {
+            for (marks, path, width) in [(otherTethers, othersTies, 1), (tethers, ties, 1), (otherDots, othersDots, 1.5), (courseDots, dots, 1.5), (selectedDot, selected, 2.5)] {
                 marks.path = path
                 marks.lineWidth = width / zoom
             }

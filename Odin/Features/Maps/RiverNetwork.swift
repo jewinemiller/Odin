@@ -33,6 +33,11 @@ struct RiverNetwork {
         course.min { $0.point.distance(to: point) < $1.point.distance(to: point) }
     }
 
+    /// Where the river passes each point set for a channel. It strays from them as it meanders.
+    func anchors(of channel: Int) -> [CGPoint] {
+        channels[channel].points.indices.compactMap { Self.place(at: Double($0), in: courses[channel])?.point }
+    }
+
     /// The way a channel flows at a place on it.
     func flow(of channel: Int, at place: RiverPlace) -> CGVector {
         let course = courses[channel]
