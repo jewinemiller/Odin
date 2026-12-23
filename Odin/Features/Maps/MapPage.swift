@@ -72,9 +72,11 @@ final class MapPageView: UIView {
     private let strokeCoast = CAShapeLayer()
     private let land = CAShapeLayer()
     private let strokeLand = CAShapeLayer()
-    /// The points set for a river under way, and the path through them.
-    private let waypointPath = CAShapeLayer()
-    private let waypointDots = CAShapeLayer()
+    // A river under way: the channel being changed, and the rest of it fainter beneath.
+    private let otherCourses = CAShapeLayer()
+    private let otherDots = CAShapeLayer()
+    private let courseLine = CAShapeLayer()
+    private let courseDots = CAShapeLayer()
     private let selectedDot = CAShapeLayer()
     /// Down the middle of the river's selected segment.
     private let segmentLine = CAShapeLayer()
@@ -108,15 +110,18 @@ final class MapPageView: UIView {
         addLine(strokeCoast, width: MapPage.coastWidth, color: .odinInk)
         addFill(land, color: .odinLand)
         addFill(strokeLand, color: .odinLand)
-        addLine(waypointPath, width: 1, color: .odinEmber)
+        addLine(otherCourses, width: 1, color: .odinEmber.opacity(0.6))
+        addFill(otherDots, color: .odinVellum)
+        otherDots.strokeColor = UIColor(Color.odinEmber).cgColor
+        addLine(courseLine, width: 1, color: .odinEmber)
         addLine(segmentLine, width: 1, color: .odinGoldLeaf)
         segmentLine.lineCap = .round
-        addFill(waypointDots, color: .odinEmber)
-        waypointDots.strokeColor = UIColor(Color.odinVellum).cgColor
+        addFill(courseDots, color: .odinEmber)
+        courseDots.strokeColor = UIColor(Color.odinVellum).cgColor
         addFill(selectedDot, color: .odinGoldLeaf)
         selectedDot.strokeColor = UIColor(Color.odinEmber).cgColor
         // Above any pen strokes, which are a view of their own.
-        for mark in [waypointPath, segmentLine, waypointDots, selectedDot] { mark.zPosition = 1 }
+        for mark in [otherCourses, otherDots, courseLine, segmentLine, courseDots, selectedDot] { mark.zPosition = 1 }
         guard let picture = MapPage.inkPicture(ink, scale: 3) else { return }
         let inkView = UIImageView(image: picture)
         inkView.frame = bounds
@@ -166,37 +171,48 @@ final class MapPageView: UIView {
         }
     }
 
-    /// Marks the points set for a river, and the one selected, the same size on screen at any zoom.
-    func showWaypoints(_ points: [CGPoint], selected: Int?, zoom: CGFloat) {
-        let path = CGMutablePath()
-        if points.count > 1 { path.addLines(between: points) }
+    /// Marks where a river under way and all of its branches run, and the points set for them, the
+    /// same size on screen at any zoom. The channel being changed stands out, with its selected
+    /// segment and point. Clears the marks when there's no river.
+    func showRiver(_ river: ShownRiver?, zoom: CGFloat) {
+        let others = CGMutablePath()
+        let othersDots = CGMutablePath()
+        let course = CGMutablePath()
         let dots = CGMutablePath()
-        let selectedPath = CGMutablePath()
+        let selected = CGMutablePath()
+        let segment = CGMutablePath()
 
+        func addLine(through places: some Collection<RiverPlace>, to path: CGMutablePath) {
+            if places.count > 1 { path.addLines(between: places.map(\.point)) }
+        }
         func addDot(at point: CGPoint, radius: CGFloat, to path: CGMutablePath) {
-            path.addEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+            path.addEllipse(in: CGRect(x: point.x - radius / zoom, y: point.y - radius / zoom, width: radius * 2 / zoom, height: radius * 2 / zoom))
         }
 
-        for (index, point) in points.enumerated() where index != selected { addDot(at: point, radius: 6 / zoom, to: dots) }
-        if let selected, points.indices.contains(selected) { addDot(at: points[selected], radius: 8 / zoom, to: selectedPath) }
-        withoutAnimation {
-            waypointPath.path = path
-            waypointPath.lineWidth = 1 / zoom
-            waypointPath.lineDashPattern = [NSNumber(value: 4 / zoom), NSNumber(value: 4 / zoom)]
-            waypointDots.path = dots
-            waypointDots.lineWidth = 1.5 / zoom
-            selectedDot.path = selectedPath
-            selectedDot.lineWidth = 2.5 / zoom
+        if let river {
+            for (index, channel) in river.network.channels.enumerated() where index != river.channel {
+                addLine(through: river.network.courses[index], to: others)
+                for point in channel.points { addDot(at: point, radius: 4.5, to: othersDots) }
+            }
+            addLine(through: river.course, to: course)
+            addLine(through: river.course.filter { $0.segment == river.segment }, to: segment)
+            for (index, point) in river.points.enumerated() {
+                let isSelected = index == river.point
+                addDot(at: point, radius: isSelected ? 8 : 6, to: isSelected ? selected : dots)
+            }
         }
-    }
-
-    /// Marks the river's selected segment, or none when empty.
-    func showSegment(_ points: [CGPoint], zoom: CGFloat) {
-        let line = CGMutablePath()
-        if points.count > 1 { line.addLines(between: points) }
         withoutAnimation {
-            segmentLine.path = line
-            segmentLine.lineWidth = 2 / zoom
+            for (line, path) in [(otherCourses, others), (courseLine, course)] {
+                line.path = path
+                line.lineWidth = 1.5 / zoom
+                line.lineDashPattern = [NSNumber(value: 4 / zoom), NSNumber(value: 4 / zoom)]
+            }
+            segmentLine.path = segment
+            segmentLine.lineWidth = 3 / zoom
+            for (marks, path, width) in [(otherDots, othersDots, 1.5), (courseDots, dots, 1.5), (selectedDot, selected, 2.5)] {
+                marks.path = path
+                marks.lineWidth = width / zoom
+            }
         }
     }
 
