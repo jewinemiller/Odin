@@ -598,18 +598,36 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         func distance(_ point: CGPoint) -> CGFloat { point.distance(to: place) * zoomScale }
         let held = waypoints.indices.min { distance(waypoints[$0]) < distance(waypoints[$1]) }
         if let held, distance(waypoints[held]) < Self.waypointReach {
-            waypointsBefore = waypoints
-            heldWaypoint = held
-            isMovingWaypoint = false
-            return
+            return hold(held)
+        }
+        if let other = otherPoint(near: place) {
+            onPick?(.channel(other.channel))
+            return hold(other.point)
         }
         let onChannel = RiverNetwork.nearest(to: place, in: river.course).flatMap { distance($0.point) < Self.riverReach ? $0.segment + 1 : nil }
         if onChannel == nil, let nearest, nearest.channel != river.channel, distance(nearest.place.point) < Self.riverReach {
             touchedTarget = .channel(nearest.channel)
             return
         }
-        let onPath = nearestStretch(to: place).flatMap { $0.distance * zoomScale < Self.riverReach ? $0.end : nil }
-        holdNewPoint(at: place, index: onChannel ?? onPath ?? waypoints.count)
+        holdNewPoint(at: place, index: onChannel ?? waypoints.count)
+    }
+
+    /// A point within reach on one of the river's other channels. Where a branch starts is left out,
+    /// as that's a place on the channel it leaves too.
+    private func otherPoint(near place: CGPoint) -> (channel: Int, point: Int)? {
+        guard let river else { return nil }
+        let points = river.network.channels.enumerated().filter { $0.offset != river.channel }.flatMap { index, channel in
+            channel.points.indices.dropFirst(channel.origin == nil ? 0 : 1).map { (channel: index, point: $0, distance: channel.points[$0].distance(to: place) * zoomScale) }
+        }
+        guard let nearest = points.min(by: { $0.distance < $1.distance }), nearest.distance < Self.waypointReach else { return nil }
+        return (nearest.channel, nearest.point)
+    }
+
+    /// Picks up a point, which moves once it's dragged.
+    private func hold(_ index: Int) {
+        waypointsBefore = waypoints
+        heldWaypoint = index
+        isMovingWaypoint = false
     }
 
     private func holdNewPoint(at place: CGPoint, index: Int) {
@@ -617,18 +635,6 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         waypoints.insert(place, at: index)
         heldWaypoint = index
         isMovingWaypoint = true
-    }
-
-    /// The straight stretch between two of the river's points nearest a place, by the point it ends at.
-    private func nearestStretch(to place: CGPoint) -> (end: Int, distance: CGFloat)? {
-        waypoints.indices.dropFirst().map { end in
-            let (a, b) = (waypoints[end - 1], waypoints[end])
-            let along = CGPoint(x: b.x - a.x, y: b.y - a.y)
-            let part = ((place.x - a.x) * along.x + (place.y - a.y) * along.y) / max(along.x * along.x + along.y * along.y, 0.001)
-            let t = min(max(part, 0), 1)
-            return (end, hypot(a.x + along.x * t - place.x, a.y + along.y * t - place.y))
-        }
-        .min { $0.distance < $1.distance }
     }
 
     private func extendStroke(with touch: UITouch, event: UIEvent?) {
@@ -694,12 +700,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         if river != nil { showRiverMarks() }
     }
 
-    /// Marks the points of the river's channel being changed, and its chosen segment.
-    private func showRiverMarks() {
-        page.showWaypoints(waypoints, selected: river?.point, zoom: zoomScale)
-        let segment = river?.course.filter { $0.segment == river?.segment } ?? []
-        page.showSegment(segment.map(\.point), zoom: zoomScale)
-    }
+    private func showRiverMarks() { page.showRiver(river, zoom: zoomScale) }
 
     override func layoutSubviews() {
         super.layoutSubviews()
