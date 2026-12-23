@@ -1,11 +1,13 @@
 import CoreGraphics
 import Foundation
 
-/// A place along a river: the middle of its water, how wide and rough-banked it is there, and which
-/// of its segments it's in.
+/// A place along a river: the middle of its water, how wide and rough-banked it is there, and how
+/// far through the river's points it is (see `RiverStop`).
 struct RiverPlace {
     let point: CGPoint
-    let brush: LandBrush
+    var brush: LandBrush
+    let mark: Double
+    /// Which of the river's segments it's in.
     let segment: Int
 }
 
@@ -14,6 +16,13 @@ extension LandStroke {
     var course: [RiverPlace] {
         guard let river else { return [] }
         return RiverCourse.places(through: points, brush: brush, style: river)
+    }
+
+    /// All of a river's water: its own course, then its tributaries and the channels of its delta.
+    var channels: [[RiverPlace]] {
+        guard let river, points.count > 1 else { return [course] }
+        let course = course
+        return [course] + RiverBranches.branches(of: course, through: points, brush: brush, style: river)
     }
 }
 
@@ -28,17 +37,20 @@ enum RiverCourse {
     /// Every place along the river, close together and evenly spaced, from the first point set for it
     /// to the last.
     static func places(through points: [CGPoint], brush: LandBrush, style: RiverStyle) -> [RiverPlace] {
-        guard points.count > 1 else { return points.map { RiverPlace(point: $0, brush: brush, segment: 0) } }
+        guard points.count > 1 else { return points.map { RiverPlace(point: $0, brush: brush, mark: 0, segment: 0) } }
         let segmentCount = points.count - 1
-        let path = wander(RiverPath(curve(through: points)), style: style)
+        let path = wander(path(through: points), style: style)
         let line = meander(along: path, segmentCount: segmentCount, width: brush.width, style: style)
         let course = RiverPath(line, spacing: Coastline.step(for: brush))
         let profile = RiverProfile(course: course, segmentCount: segmentCount, brush: brush, style: style)
         return zip(course.stops, course.distances).map { stop, along in
             let segment = min(Int(stop.mark), segmentCount - 1)
-            return RiverPlace(point: stop.point, brush: profile.brush(at: along, in: segment), segment: segment)
+            return RiverPlace(point: stop.point, brush: profile.brush(at: along, in: segment), mark: stop.mark, segment: segment)
         }
     }
+
+    /// The path a river follows, before it strays or bends.
+    static func path(through points: [CGPoint]) -> RiverPath { RiverPath(curve(through: points)) }
 
     /// A smooth curve passing through every point (Catmull–Rom).
     private static func curve(through points: [CGPoint]) -> [RiverStop] {
@@ -125,6 +137,18 @@ enum RiverCourse {
                 bends: RiverBends(from: start, to: end, meander: run.segment.meander ?? style.meander, width: run.segment.width ?? width, seed: run.segment.seed ?? style.seed, isSettled: true)
             )
         }
+        let deltaDepth = RiverBranches.deltaDepth(of: style, length: path.length)
+
+        /// How much of its bends the river keeps: it calms down for a delta, whose channels it would
+        /// otherwise tangle with.
+        func calm(at along: Double, _ mark: Double) -> Double {
+            guard deltaDepth > 0 else { return 1 }
+            let toMouth = style.isReversed ? along : path.length - along
+            let part = min(max((toMouth - deltaDepth) / 40, 0), 1)
+            let kept = min(0.6 / max(meander(at: mark, style: style), 0.6), 1)
+            return kept + (1 - kept) * part * part * (3 - 2 * part)
+        }
+
         let count = max(Int(path.length * 2), 1)
         return (0...count).map { step in
             let along = path.length * Double(step) / Double(count)
@@ -135,7 +159,9 @@ enum RiverCourse {
                 shift.along += (own.along - shift.along) * strength
                 shift.across += (own.across - shift.across) * strength
             }
-            return RiverStop(point: path.place(along: along + shift.along, across: shift.across), mark: path.mark(at: along))
+            let mark = path.mark(at: along)
+            let kept = calm(at: along, mark)
+            return RiverStop(point: path.place(along: along + shift.along * kept, across: shift.across * kept), mark: mark)
         }
     }
 
