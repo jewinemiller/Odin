@@ -11,12 +11,22 @@ struct LandBrush: Codable, Equatable, Sendable {
     var roughness: Double = 0.5
 }
 
-/// One stroke of the land brush. Only its path and brush are saved; the coast is worked out from
+/// One stroke of the land brush or the eraser. Only its path and brush are saved; the coast is worked out from
 /// them by `Coastline`, always the same way.
 struct LandStroke: Codable, Equatable, Sendable {
     var brush: LandBrush
     /// Where the middle of the brush went, in the map page's points.
     private(set) var points: [CGPoint] = []
+    /// Nil on strokes saved before there was an eraser.
+    private var erases: Bool?
+
+    init(brush: LandBrush, isEraser: Bool = false) {
+        self.brush = brush
+        erases = isEraser
+    }
+
+    /// Whether it takes land away rather than adding it.
+    var isEraser: Bool { erases ?? false }
 
     /// Adds a point, skipping any too close to the last to matter.
     mutating func add(_ point: CGPoint) {
@@ -28,13 +38,13 @@ struct LandStroke: Codable, Equatable, Sendable {
 }
 
 extension WorldMap {
-    /// The land in `data` (none when nil), or nil when the data can't be read.
+    /// The strokes of land in `data` (none when nil), or nil when the data can't be read.
     static func land(from data: Data?) -> [LandStroke]? {
         guard let data else { return [] }
         return try? JSONDecoder().decode([LandStroke].self, from: data)
     }
 
-    /// Saves the map's land; with none left it counts as never drawn.
+    /// Saves the map's land; with none left it counts as blank.
     func setLand(_ strokes: [LandStroke]) {
         landData = strokes.isEmpty ? nil : try? JSONEncoder().encode(strokes)
         updatedAt = Date()

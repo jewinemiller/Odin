@@ -20,6 +20,7 @@ extension Color {
     static let odinEmber = Color(hex: 0x7A2E2E)          // destructive actions, warnings
     static let odinTide = Color(hex: 0x5E7F80)           // water on maps
     static let odinOcean = Color(hex: 0xB9C8D4)          // the sea a map starts as
+    static let odinRipple = Color(hex: 0x4F6E80)         // ripple lines off its coasts
     static let odinLand = Color(hex: 0xEFE3C4)           // land drawn on it
 
     init(hex: UInt32, opacity: Double = 1) {

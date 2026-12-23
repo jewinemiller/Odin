@@ -10,33 +10,39 @@ enum MapPage {
     /// How wide the coast's line is drawn. Half of it is hidden under the land.
     static let coastWidth: CGFloat = 1.8
 
-    /// Several strokes' outlines as one. To draw land, stroke this for the coast and then fill it
-    /// over the top, which hides every line inside the land and leaves one coast around it all.
-    static func land(_ outlines: [CGPath]) -> CGPath {
-        let land = CGMutablePath()
-        outlines.forEach { land.addPath($0) }
-        return land
-    }
+    static let rippleWidth: CGFloat = 1
 
-    /// A map as a small picture, with a heavier coast that shows at that size.
-    static func picture(land strokes: [LandStroke], ink: Data?) -> UIImage {
+    /// A map as a small picture, with heavier lines that show at that size.
+    static func picture(land strokes: [LandStroke], ripples: Int, ink: Data?) -> UIImage {
+        let heavier: CGFloat = 2.5
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         let page = CGRect(origin: .zero, size: size)
+        let land = Landmass.stages(of: strokes, last: 1).last ?? CGMutablePath()
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
-            UIColor(Color.odinOcean).setFill()
-            renderer.fill(page)
             let context = renderer.cgContext
-            let land = land(strokes.map(Coastline.outline))
+
+            func fill(_ path: CGPath, with color: Color) {
+                context.setFillColor(UIColor(color).cgColor)
+                context.addPath(path)
+                context.fillPath()
+            }
+
+            func line(_ path: CGPath, width: CGFloat, color: Color) {
+                context.setLineWidth(width * heavier)
+                context.setStrokeColor(UIColor(color).cgColor)
+                context.addPath(path)
+                context.strokePath()
+            }
+
             context.setLineJoin(.round)
-            context.setLineWidth(coastWidth * 2.5)
-            context.setStrokeColor(UIColor(Color.odinInk).cgColor)
-            context.addPath(land)
-            context.strokePath()
-            context.setFillColor(UIColor(Color.odinLand).cgColor)
-            context.addPath(land)
-            context.fillPath()
+            fill(CGPath(rect: page, transform: nil), with: .odinOcean)
+            for (index, ripple) in CoastRipples.lines(around: land, count: ripples).enumerated() {
+                line(ripple, width: rippleWidth, color: .odinRipple.opacity(CoastRipples.opacity(ofLine: index)))
+            }
+            line(land, width: coastWidth, color: .odinInk)
+            fill(land, with: .odinLand)
             inkPicture(ink, scale: 1)?.draw(in: page)
         }
     }
@@ -55,11 +61,23 @@ enum MapPage {
 /// Shows the page while it's being drawn on. The stroke under way has layers of its own, so the
 /// rest of the land isn't drawn again as it grows.
 final class MapPageView: UIView {
+    private let ripples = CoastRipples.distances.map { _ in CAShapeLayer() }
+    /// Sea over the ripples' copies inside the land, which erasing would otherwise uncover.
+    private let rippleCover = CAShapeLayer()
     // Both coasts lie beneath both lands, so the stroke under way joins the land it touches.
     private let coast = CAShapeLayer()
     private let strokeCoast = CAShapeLayer()
     private let land = CAShapeLayer()
     private let strokeLand = CAShapeLayer()
+
+    /// How many of the ripple lines show.
+    var rippleCount = 0 {
+        didSet {
+            withoutAnimation {
+                for (index, ripple) in ripples.enumerated() { ripple.isHidden = index >= rippleCount }
+            }
+        }
+    }
 
     init(ink: Data?) {
         super.init(frame: CGRect(origin: .zero, size: MapPage.size))
@@ -68,17 +86,15 @@ final class MapPageView: UIView {
         backgroundColor = UIColor(Color.odinOcean)
         layer.borderColor = UIColor(Color.odinInk).cgColor
         layer.borderWidth = 1
-        for line in [coast, strokeCoast] {
-            line.fillColor = nil
-            line.strokeColor = UIColor(Color.odinInk).cgColor
-            line.lineWidth = MapPage.coastWidth
-            line.lineJoin = .round
-            layer.addSublayer(line)
+        for (index, ripple) in ripples.enumerated() {
+            ripple.isHidden = true
+            addLine(ripple, width: MapPage.rippleWidth, color: .odinRipple.opacity(CoastRipples.opacity(ofLine: index)))
         }
-        for fill in [land, strokeLand] {
-            fill.fillColor = UIColor(Color.odinLand).cgColor
-            layer.addSublayer(fill)
-        }
+        addFill(rippleCover, color: .odinOcean)
+        addLine(coast, width: MapPage.coastWidth, color: .odinInk)
+        addLine(strokeCoast, width: MapPage.coastWidth, color: .odinInk)
+        addFill(land, color: .odinLand)
+        addFill(strokeLand, color: .odinLand)
         guard let picture = MapPage.inkPicture(ink, scale: 3) else { return }
         let inkView = UIImageView(image: picture)
         inkView.frame = bounds
@@ -89,7 +105,20 @@ final class MapPageView: UIView {
         fatalError("MapPageView is made in code")
     }
 
-    /// Shows the finished land, in place of any stroke under way.
+    private func addLine(_ line: CAShapeLayer, width: CGFloat, color: Color) {
+        line.fillColor = nil
+        line.strokeColor = UIColor(color).cgColor
+        line.lineWidth = width
+        line.lineJoin = .round
+        layer.addSublayer(line)
+    }
+
+    private func addFill(_ fill: CAShapeLayer, color: Color) {
+        fill.fillColor = UIColor(color).cgColor
+        layer.addSublayer(fill)
+    }
+
+    /// Shows the land, in place of any stroke under way.
     func showLand(_ path: CGPath) {
         withoutAnimation {
             coast.path = path
@@ -99,8 +128,16 @@ final class MapPageView: UIView {
         }
     }
 
-    /// Shows the stroke under way; nil to take it away.
-    func showStroke(_ path: CGPath?) {
+    /// Shows ripple lines worked out for some land.
+    func showRipples(_ lines: [CGPath], around land: CGPath) {
+        withoutAnimation {
+            for (ripple, line) in zip(ripples, lines) { ripple.path = line }
+            rippleCover.path = land
+        }
+    }
+
+    /// Shows a stroke of new land under way.
+    func showStroke(_ path: CGPath) {
         withoutAnimation {
             strokeCoast.path = path
             strokeLand.path = path
