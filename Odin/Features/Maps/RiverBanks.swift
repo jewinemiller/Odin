@@ -17,10 +17,11 @@ enum RiverBanks {
     /// The outline of a river's water. Its pieces overlap, so fill it with the winding rule.
     static func outline(along course: [RiverPlace], brush: LandBrush) -> CGPath {
         let outline = CGMutablePath()
+        let widest = course.map(\.brush.width).max() ?? brush.width
         let sections = course.indices.map { section(at: $0, of: course) }
         for start in stride(from: 0, to: max(sections.count - 1, 0), by: pieceLength) {
             let piece = sections[start...min(start + pieceLength, sections.count - 1)]
-            outline.addPath(Coastline.roughen(smooth(piece), brush: brush) { width(at: $0, in: piece) / brush.width })
+            outline.addPath(Coastline.roughen(smooth(piece), brush: brush, widest: widest) { nearestBrush(to: $0, in: piece) })
         }
         return outline
     }
@@ -30,7 +31,7 @@ enum RiverBanks {
         let before = course[max(index - 1, 0)].point
         let after = course[min(index + 1, course.count - 1)].point
         let size = max(hypot(after.x - before.x, after.y - before.y), 0.0001) * 2
-        let across = CGPoint(x: -(after.y - before.y) / size * place.width, y: (after.x - before.x) / size * place.width)
+        let across = CGPoint(x: -(after.y - before.y) / size * place.brush.width, y: (after.x - before.x) / size * place.brush.width)
         return Section(
             place: place,
             left: CGPoint(x: place.point.x - across.x, y: place.point.y - across.y),
@@ -38,15 +39,15 @@ enum RiverBanks {
         )
     }
 
-    /// How wide the river is at the place in a piece nearest a point on its bank.
-    private static func width(at point: CGPoint, in piece: ArraySlice<Section>) -> Double {
-        var nearest = (distance: Double.infinity, width: 0.0)
+    /// How wide and rough-banked the river is at the place in a piece nearest a point on its bank.
+    private static func nearestBrush(to point: CGPoint, in piece: ArraySlice<Section>) -> LandBrush {
+        var nearest = (distance: Double.infinity, brush: LandBrush())
         for section in piece {
             let (x, y) = (section.place.point.x - point.x, section.place.point.y - point.y)
             let distance = x * x + y * y
-            if distance < nearest.distance { nearest = (distance, section.place.width) }
+            if distance < nearest.distance { nearest = (distance, section.place.brush) }
         }
-        return nearest.width
+        return nearest.brush
     }
 
     // MARK: Smooth banks
@@ -81,7 +82,7 @@ enum RiverBanks {
     }
 
     private static func addRound(at place: RiverPlace, to path: CGMutablePath) {
-        let half = place.width / 2
+        let half = place.brush.width / 2
         path.move(to: CGPoint(x: place.point.x + half, y: place.point.y))
         // Wound the same way as the banks, so neither cancels the other out.
         path.addArc(center: place.point, radius: half, startAngle: 0, endAngle: 2 * .pi, clockwise: false)

@@ -15,15 +15,36 @@ struct LandBrush: Codable, Equatable, Sendable {
 /// banks are its stroke's brush.
 struct RiverStyle: Codable, Equatable, Sendable {
     static let widths: ClosedRange<Double> = 2...40
+    static let meanders: ClosedRange<Double> = 0...2
 
-    /// From 0, following its path closely, to 1, winding in wide bends and straying from the path.
+    /// From 0, following its path closely, through 1, winding in wide bends and straying from the
+    /// path, to 2, doubling back on itself.
     var meander = 0.4
     /// From 0, as wide at its source as at its mouth, to 1, growing from a thin stream.
     var widening = 0.0
+    /// From 0, widening gradually over its whole length, to 1, bursting to its full width. Also how
+    /// quickly it changes between segments of different widths.
+    var wideningSpeed = 0.0
     /// Whether it flows to the first point set for it rather than from it.
     var isReversed = false
     /// Picks this river's bends from all it could have, so they hold still while it's adjusted.
     var seed = 0
+    /// What's set for single segments, by the point each starts at. Those past the end of the list
+    /// have nothing of their own; use `segment(_:)` and `changeSegment(_:_:)`.
+    private(set) var segments: [RiverSegment] = []
+}
+
+/// What's set for the stretch of a river between two of its points. Anything nil follows the river.
+/// Any setting added must be optional too, so rivers saved without it can still be read.
+struct RiverSegment: Codable, Equatable, Sendable {
+    var width: Double?
+    var roughness: Double?
+    var meander: Double?
+    var wideningSpeed: Double?
+    /// Picks the segment's own bends. The two halves of a split segment share it, and so stay one run.
+    var seed: Int?
+
+    var isPlain: Bool { width == nil && roughness == nil && meander == nil && wideningSpeed == nil }
 }
 
 extension RiverStyle {
@@ -34,9 +55,41 @@ extension RiverStyle {
         self.init(
             meander: try saved.decode(Double.self, forKey: .meander),
             widening: try saved.decodeIfPresent(Double.self, forKey: .widening) ?? 0,
+            wideningSpeed: try saved.decodeIfPresent(Double.self, forKey: .wideningSpeed) ?? 0,
             isReversed: try saved.decodeIfPresent(Bool.self, forKey: .isReversed) ?? false,
-            seed: try saved.decode(Int.self, forKey: .seed)
+            seed: try saved.decode(Int.self, forKey: .seed),
+            segments: try saved.decodeIfPresent([RiverSegment].self, forKey: .segments) ?? []
         )
+    }
+
+    func segment(_ index: Int) -> RiverSegment {
+        segments.indices.contains(index) ? segments[index] : RiverSegment()
+    }
+
+    mutating func changeSegment(_ index: Int, _ change: (inout RiverSegment) -> Void) {
+        while segments.count <= index { segments.append(RiverSegment()) }
+        change(&segments[index])
+        dropPlainEnd()
+    }
+
+    /// Splits a segment in two alike, for a point set within it.
+    mutating func splitSegment(_ index: Int) {
+        guard segments.indices.contains(index) else { return }
+        segments.insert(segments[index], at: index)
+    }
+
+    /// Joins the segments either side of a point being removed. The first of them sets how it looks.
+    mutating func removePoint(_ index: Int, of count: Int) {
+        let segment = index == count - 1 ? index - 1 : index
+        guard segments.indices.contains(segment) else { return }
+        segments.remove(at: segment)
+        dropPlainEnd()
+    }
+
+    mutating func clearSegments() { segments = [] }
+
+    private mutating func dropPlainEnd() {
+        while segments.last?.isPlain == true { segments.removeLast() }
     }
 }
 
@@ -62,7 +115,9 @@ struct LandStroke: Codable, Equatable, Sendable {
     }
 
     init(river: RiverStyle, brush: LandBrush, through points: [CGPoint]) {
-        self.init(brush: brush, points: points)
+        self.init(brush: brush)
+        // Every point is kept, however close, as segments go by their number.
+        self.points = points.map(Self.rounded)
         self.river = river
         erases = true
     }
@@ -74,8 +129,12 @@ struct LandStroke: Codable, Equatable, Sendable {
     mutating func add(_ point: CGPoint) {
         let spacing = max(brush.width * 0.05, 1)
         if let last = points.last, hypot(point.x - last.x, point.y - last.y) < spacing { return }
-        // Hundredths are finer than can be seen, and keep the saved map small.
-        points.append(CGPoint(x: (point.x * 100).rounded() / 100, y: (point.y * 100).rounded() / 100))
+        points.append(Self.rounded(point))
+    }
+
+    /// Hundredths are finer than can be seen, and keep the saved map small.
+    private static func rounded(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: (point.x * 100).rounded() / 100, y: (point.y * 100).rounded() / 100)
     }
 }
 

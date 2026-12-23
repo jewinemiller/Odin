@@ -76,6 +76,8 @@ final class MapPageView: UIView {
     private let waypointPath = CAShapeLayer()
     private let waypointDots = CAShapeLayer()
     private let selectedDot = CAShapeLayer()
+    /// Down the middle of the river's selected segment.
+    private let segmentLine = CAShapeLayer()
 
     /// Shows as many ripple lines as the style has, broken up by its gaps. Lines at another spread
     /// have to be worked out and given to `showRipples`.
@@ -107,12 +109,14 @@ final class MapPageView: UIView {
         addFill(land, color: .odinLand)
         addFill(strokeLand, color: .odinLand)
         addLine(waypointPath, width: 1, color: .odinEmber)
+        addLine(segmentLine, width: 1, color: .odinGoldLeaf)
+        segmentLine.lineCap = .round
         addFill(waypointDots, color: .odinEmber)
         waypointDots.strokeColor = UIColor(Color.odinVellum).cgColor
         addFill(selectedDot, color: .odinGoldLeaf)
         selectedDot.strokeColor = UIColor(Color.odinEmber).cgColor
         // Above any pen strokes, which are a view of their own.
-        for mark in [waypointPath, waypointDots, selectedDot] { mark.zPosition = 1 }
+        for mark in [waypointPath, segmentLine, waypointDots, selectedDot] { mark.zPosition = 1 }
         guard let picture = MapPage.inkPicture(ink, scale: 3) else { return }
         let inkView = UIImageView(image: picture)
         inkView.frame = bounds
@@ -183,6 +187,16 @@ final class MapPageView: UIView {
             waypointDots.lineWidth = 1.5 / zoom
             selectedDot.path = selectedPath
             selectedDot.lineWidth = 2.5 / zoom
+        }
+    }
+
+    /// Marks the river's selected segment, or none when empty.
+    func showSegment(_ points: [CGPoint], zoom: CGFloat) {
+        let line = CGMutablePath()
+        if points.count > 1 { line.addLines(between: points) }
+        withoutAnimation {
+            segmentLine.path = line
+            segmentLine.lineWidth = 2 / zoom
         }
     }
 
