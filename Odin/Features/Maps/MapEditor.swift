@@ -13,6 +13,7 @@ struct MapEditor: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var mode: MapMode
     @State private var tool = MapTool.land
+    @State private var showsRipples = false
     @State private var isAdjustingBrush = false
     @State private var showsPreview = false
     @State private var previewEnd: Task<Void, Never>?
@@ -70,10 +71,10 @@ struct MapEditor: View {
     @ViewBuilder
     private var canvas: some View {
         if controller.strokes != nil {
-            MapCanvas(controller: controller, mode: mode, brush: brush.wrappedValue)
+            MapCanvas(controller: controller, mode: mode, tool: tool, brush: brush.wrappedValue)
                 .accessibilityLabel("Map of \(map.title)")
                 .overlay {
-                    if showsPreview, mode == .draw { BrushPreview(brush: brush.wrappedValue, zoom: controller.zoom) }
+                    if showsPreview, mode == .draw { BrushPreview(tool: tool, brush: brush.wrappedValue, zoom: controller.zoom) }
                 }
                 .clipped()
         } else {
@@ -105,9 +106,12 @@ struct MapEditor: View {
                 .disabled(!controller.canRedo)
             subjectPicker
                 .frame(maxWidth: .infinity)
-            // As wide as the two buttons opposite, which keeps the menu centred.
+            barButton("Coast Ripples", systemImage: "water.waves") { showsRipples = true }
+                .popover(isPresented: $showsRipples) {
+                    RippleControls(controller: controller)
+                        .presentationCompactAdaptation(.popover)
+                }
             barButton("Done", systemImage: "checkmark") { dismiss() }
-                .frame(width: 92, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 4)

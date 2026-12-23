@@ -16,10 +16,11 @@ enum MapMode: String, CaseIterable {
 /// What drawing puts on a map.
 enum MapTool: String, CaseIterable {
     case land = "Landmass Brush"
+    case eraser = "Eraser"
 }
 
-/// Holds a map's land while it's being edited: adds strokes, undoes them, and saves once drawing
-/// pauses. Make one when a map is opened, not in a view's `init`, as it reads the whole map.
+/// Holds a map's land while it's being edited: adds strokes, undoes them, sets its
+/// ripples, and saves once drawing pauses. Make one when a map is opened, not in a view's `init`, as it reads the whole map.
 @MainActor
 @Observable
 final class MapCanvasController: Identifiable {
@@ -29,8 +30,14 @@ final class MapCanvasController: Identifiable {
 
     @ObservationIgnored let map: WorldMap
     @ObservationIgnored private weak var canvas: MapCanvasView?
-    /// The outline of each stroke, kept so undoing one doesn't work out the rest again.
-    @ObservationIgnored private var outlines: [CGPath] = []
+    /// The land after each of the latest strokes, so undoing one doesn't work out the map again.
+    @ObservationIgnored private var stages: [CGPath] = []
+    private nonisolated static let stagesKept = 30
+    /// False while the land is being worked out from all of its strokes; nothing can change then.
+    private var isReady = false
+    @ObservationIgnored private var pendingRipples: Task<Void, Never>?
+    /// Whether the ripple lines on the canvas are those of the land as it is.
+    @ObservationIgnored private var ripplesAreCurrent = false
     @ObservationIgnored private var hasChanges = false
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
 
@@ -40,8 +47,8 @@ final class MapCanvasController: Identifiable {
     }
 
     var isBlank: Bool { map.landData == nil && map.drawingData == nil }
-    var canUndo: Bool { !(strokes ?? []).isEmpty }
-    var canRedo: Bool { !undone.isEmpty }
+    var canUndo: Bool { isReady && !(strokes ?? []).isEmpty }
+    var canRedo: Bool { isReady && !undone.isEmpty }
     /// How large the page's points are on screen.
     var zoom: CGFloat { canvas?.zoomScale ?? 1 }
 
@@ -49,22 +56,79 @@ final class MapCanvasController: Identifiable {
         let canvas = MapCanvasView(page: MapPageView(ink: map.drawingData))
         canvas.onStroke = { [weak self] in self?.add($0) }
         self.canvas = canvas
-        outlines = (strokes ?? []).map(Coastline.outline)
-        canvas.page.showLand(MapPage.land(outlines))
+        canvas.page.rippleCount = rippleCount
+        workOutLand()
         return canvas
+    }
+
+    /// Works out the land from all of its strokes, off the main thread as a large map takes a moment.
+    private func workOutLand() {
+        isReady = false
+        canvas?.isReady = false
+        Task {
+            stages = await Self.stages(of: strokes ?? [])
+            isReady = true
+            canvas?.isReady = true
+            showLand()
+        }
+    }
+
+    @concurrent
+    private static func stages(of strokes: [LandStroke]) async -> [CGPath] {
+        Landmass.stages(of: strokes, last: stagesKept)
+    }
+
+    private func showLand() {
+        canvas?.land = stages.last ?? CGMutablePath()
+        ripplesAreCurrent = false
+        updateRipples()
+    }
+
+    // MARK: Ripples
+
+    var rippleCount: Int { map.rippleCount }
+
+    /// Sets how many ripple lines follow every coast of the map, drawn already or yet to be.
+    func setRippleCount(_ count: Int) {
+        guard count != map.rippleCount else { return }
+        map.rippleCount = count
+        canvas?.page.rippleCount = count
+        updateRipples()
+        changed()
+    }
+
+    /// Works out every line, however many show, so changing how many is instant.
+    private func updateRipples() {
+        guard rippleCount > 0, !ripplesAreCurrent, let current = canvas?.land else { return }
+        // Safe to use off the main thread, as a path is never changed once it's the map's land.
+        nonisolated(unsafe) let land = current
+        pendingRipples?.cancel()
+        pendingRipples = Task {
+            let lines = await Self.ripples(around: land)
+            guard !Task.isCancelled else { return }
+            canvas?.page.showRipples(lines, around: land)
+            ripplesAreCurrent = true
+        }
+    }
+
+    @concurrent
+    private static func ripples(around land: CGPath) async -> [CGPath] {
+        CoastRipples.lines(around: land)
     }
 
     // MARK: Changes
 
     func undo() {
-        guard let last = strokes?.popLast() else { return }
+        guard canUndo, let last = strokes?.popLast() else { return }
         undone.append(last)
-        outlines.removeLast()
-        landChanged()
+        stages.removeLast()
+        changed()
+        guard stages.isEmpty, canUndo else { return showLand() }
+        workOutLand()
     }
 
     func redo() {
-        guard let stroke = undone.popLast() else { return }
+        guard canRedo, let stroke = undone.popLast() else { return }
         append(stroke)
     }
 
@@ -75,19 +139,20 @@ final class MapCanvasController: Identifiable {
 
     private func append(_ stroke: LandStroke) {
         strokes?.append(stroke)
-        outlines.append(Coastline.outline(of: stroke))
-        landChanged()
+        stages.append(Landmass.applying(stroke, to: stages.last ?? CGMutablePath()))
+        if stages.count > Self.stagesKept { stages.removeFirst() }
+        showLand()
+        changed()
     }
 
-    private func landChanged() {
-        canvas?.page.showLand(MapPage.land(outlines))
+    private func changed() {
         hasChanges = true
         saveSoon()
     }
 
     // MARK: Saving
 
-    /// Saves the land now if it has changed.
+    /// Saves the map now if it has changed.
     func save() {
         pendingSave?.cancel()
         guard hasChanges, let strokes, !map.isDeleted else { return }
@@ -118,20 +183,29 @@ final class MapCanvasController: Identifiable {
 struct MapCanvas: UIViewRepresentable {
     let controller: MapCanvasController
     let mode: MapMode
+    let tool: MapTool
     let brush: LandBrush
 
     func makeUIView(context: Context) -> MapCanvasView { controller.makeCanvas() }
 
     func updateUIView(_ canvas: MapCanvasView, context: Context) {
         canvas.mode = mode
+        canvas.tool = tool
         canvas.brush = brush
     }
 }
 
-/// Pans and zooms the page, and turns drags into land strokes when drawing. It opens with the page
+/// Pans and zooms the page, and turns drags into strokes when drawing. It opens with the page
 /// covering the whole view; zoomed out, the whole page shows, centred on the margin.
 final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     let page: MapPageView
+    /// The finished land, which strokes under way add to or take from.
+    var land: CGPath = CGMutablePath() {
+        didSet { page.showLand(land) }
+    }
+    /// Whether the land has been worked out and can be drawn on.
+    var isReady = false
+    var tool = MapTool.land
     var brush = LandBrush()
     var mode = MapMode.draw {
         didSet { panGestureRecognizer.minimumNumberOfTouches = mode == .pan ? 1 : 2 }
@@ -177,12 +251,12 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     // MARK: Drawing
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard mode == .draw, let touch = touches.first(where: { $0.type == .pencil }) ?? touches.first else { return }
+        guard isReady, mode == .draw, let touch = touches.first(where: { $0.type == .pencil }) ?? touches.first else { return }
         // The pencil takes over from a palm that landed first.
         let isPencil = touch.type == .pencil
         guard drawingTouch == nil || (isPencil && drawingTouch?.type != .pencil) else { return }
         drawingTouch = touch
-        stroke = LandStroke(brush: brush)
+        stroke = LandStroke(brush: brush, isEraser: tool == .eraser)
         strokeOutline = Coastline.LiveOutline()
         strokeStart = touch.location(in: window)
         setCommitted(isPencil)
@@ -203,7 +277,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         endStroke(keeping: true)
     }
 
-    /// Comes when a second finger starts a pinch, which must leave no land behind, or when the
+    /// Comes when a second finger starts a pinch, which must leave no mark behind, or when the
     /// system interrupts, which must not lose any.
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let drawingTouch, touches.contains(drawingTouch) else { return }
@@ -214,13 +288,15 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         for step in event?.coalescedTouches(for: touch) ?? [touch] {
             stroke.add(step.preciseLocation(in: page))
         }
-        page.showStroke(strokeOutline.outline(of: stroke))
+        let outline = strokeOutline.outline(of: stroke)
+        guard stroke.isEraser else { return page.showStroke(outline) }
+        page.showLand(land.subtracting(outline))
     }
 
     private func endStroke(keeping isKept: Bool) {
         drawingTouch = nil
         setCommitted(false)
-        guard isKept else { return page.showStroke(nil) }
+        guard isKept else { return page.showLand(land) }
         onStroke?(stroke)
     }
 
