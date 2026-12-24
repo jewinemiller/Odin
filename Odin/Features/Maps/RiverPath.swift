@@ -12,7 +12,8 @@ struct RiverStop {
 struct RiverPath {
     let stops: [RiverStop]
     let length: Double
-    private let spacing: Double
+    /// How far apart the stops are.
+    let spacing: Double
 
     init(_ line: [RiverStop], spacing usualSpacing: Double = 2) {
         var lengths = [0.0]

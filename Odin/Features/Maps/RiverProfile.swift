@@ -2,8 +2,9 @@ import CoreGraphics
 import Foundation
 
 /// How wide and how rough-banked a river is all along its course. Each segment is as wide as its
-/// brush, or the river's; one that widens grows beyond that towards its downstream end. The river
-/// passes smoothly from each segment to the next.
+/// brush, or the river's, but as its width varies it swells round bends and narrows along straights;
+/// one that widens grows beyond that towards its downstream end. The river passes smoothly from each
+/// segment to the next.
 struct RiverProfile {
     /// The change from one segment to the next: how far it reaches back into the first and on into
     /// the second.
@@ -19,12 +20,17 @@ struct RiverProfile {
     private let points: [Double]
     /// The change at each of those points; none at the first and last.
     private var changes: [Change] = []
+    /// How sharply the course bends at each of its stops, from 0 to 1. Empty when no width varies.
+    private var bends: [Double] = []
+    private let spacing: Double
 
     init(course: RiverPath, segmentCount: Int, brush: LandBrush, style: RiverStyle) {
         self.brush = brush
         self.style = style
         self.segmentCount = segmentCount
+        spacing = course.spacing
         points = (0...segmentCount).map { course.distance(toMark: Double($0)) }
+        if (0..<segmentCount).contains(where: { style.widthVariation(ofSegment: $0) > 0 }) { bends = bends(of: course) }
         changes = (0...segmentCount).map { $0 == 0 || $0 == segmentCount ? Change() : change(at: $0) }
     }
 
@@ -57,6 +63,7 @@ struct RiverProfile {
     /// or with more speed keeps to its base width for longer and then opens out at its end.
     private func widened(_ segment: Int, at along: Double) -> LandBrush {
         var brush = base(segment)
+        brush.width *= swell(segment, at: along)
         let widening = widening(segment)
         guard widening > 0 else { return brush }
         let fromStart = style.isReversed ? points[segment + 1] - along : along - points[segment]
@@ -64,6 +71,45 @@ struct RiverProfile {
         brush.width += widening * pow(part, 1.3 * pow(8, style.wideningSpeed(ofSegment: segment)))
         return brush
     }
+
+    // MARK: Width variation
+
+    /// How many times its base width a segment is at a place: more round a bend, less along a
+    /// straight, and a little either way at random so that even a straight river isn't a ribbon.
+    private func swell(_ segment: Int, at along: Double) -> Double {
+        let variation = style.widthVariation(ofSegment: segment)
+        guard variation > 0, !bends.isEmpty else { return 1 }
+        let bend = bends[min(max(Int((along / spacing).rounded()), 0), bends.count - 1)]
+        let drift = MapNoise.noise(along / (30 + brush.width * 3), 0, seed: style.seed + 2)
+        return exp(variation * (1.6 * bend - 0.6 + 0.45 * drift))
+    }
+
+    /// Measured over a stretch either side that suits the river's width, then evened out so the width
+    /// changes gently.
+    private func bends(of course: RiverPath) -> [Double] {
+        let stops = course.stops
+        func reach(at index: Int) -> Int {
+            let width = base(min(Int(stops[index].mark), segmentCount - 1)).width
+            return max(Int((8 + width * 0.7) / spacing), 1)
+        }
+        let turns = stops.indices.map { index in
+            let reach = min(reach(at: index), index, stops.count - 1 - index)
+            guard reach > 0 else { return 0.0 }
+            let (a, b, c) = (stops[index - reach].point, stops[index].point, stops[index + reach].point)
+            let (first, second) = (CGVector(dx: b.x - a.x, dy: b.y - a.y), CGVector(dx: c.x - b.x, dy: c.y - b.y))
+            let turn = atan2(first.dx * second.dy - first.dy * second.dx, first.dx * second.dx + first.dy * second.dy)
+            return min(abs(turn) / 0.9, 1)
+        }
+        var totals = [0.0]
+        for turn in turns { totals.append(totals[totals.count - 1] + turn) }
+        return stops.indices.map { index in
+            let reach = reach(at: index)
+            let (start, end) = (max(index - reach, 0), min(index + reach + 1, stops.count))
+            return (totals[end] - totals[start]) / Double(end - start)
+        }
+    }
+
+    // MARK: Between segments
 
     /// How much of the end of a widened segment it takes to close to the width of the next one
     /// downstream, so that widening leaves that one alone. 0 at the mouth.

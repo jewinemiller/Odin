@@ -3,7 +3,8 @@ import SwiftUI
 /// Shown over the foot of the map while the river tool is in use: what to do next, whether the
 /// settings are for the whole river (or branch) or one segment of it, how that winds and widens, and
 /// buttons to add a branch, remove the selected point or a segment's settings, finish the river, drop
-/// the changes, or delete a branch or a river being edited. The width and roughness are in the strip below.
+/// the changes, or delete a branch or a river being edited. Its width, how that varies and its
+/// roughness are in the strip below.
 struct RiverControls: View {
     let controller: MapCanvasController
     /// Of the river, branch or segment the controls are for.
