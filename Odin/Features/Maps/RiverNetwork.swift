@@ -20,9 +20,8 @@ struct RiverNetwork {
             }
             joined.append(channel)
             let course = RiverCourse.places(through: channel.points, brush: channel.brush, style: channel.style)
-            let placed = channel.islands.map { PlacedIsland($0, in: course, isReversed: channel.style.isReversed) }
-            islands.append(placed)
-            courses.append(placed.compactMap(\.self).parting(course))
+            islands.append(channel.islands.map { PlacedIsland($0, in: course, brush: channel.brush) })
+            courses.append(course)
         }
         self.channels = joined
         self.courses = courses
@@ -71,4 +70,13 @@ struct RiverNetwork {
 
 extension CGPoint {
     func distance(to point: CGPoint) -> Double { hypot(point.x - x, point.y - y) }
+
+    /// Part of the way from `b` to `c`, on a smooth curve that comes from `a` and goes on to `d`
+    /// (Catmull–Rom).
+    static func between(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint, at t: Double) -> CGPoint {
+        func blend(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
+            0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
+        }
+        return CGPoint(x: blend(a.x, b.x, c.x, d.x), y: blend(a.y, b.y, c.y, d.y))
+    }
 }

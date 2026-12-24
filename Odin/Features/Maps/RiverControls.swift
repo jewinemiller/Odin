@@ -119,11 +119,11 @@ struct RiverControls: View {
     private var hint: String {
         switch river.adding {
         case .branch: return "Drag from the river to where the branch ends, or just tap the river."
-        case .island: return "Tap the river where the island goes."
+        case .island: return "Draw the island's outline on the river, or just tap for a natural one."
         case nil: break
         }
         if isSegment { return "Tap a stretch of the river to change just that part." }
-        if river.island != nil { return "Drag the island to move it, or its squares to resize it." }
+        if river.island != nil { return "Drag the island to move it, its square to resize it, or its dots to reshape it. Zoom in if it has no dots." }
         if river.isBranch { return "Drag points to reshape the branch. Tap the river to go back to it." }
         return switch river.points.count {
         case 0: "Tap where a new river starts, or tap a river to change it."

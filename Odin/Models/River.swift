@@ -39,19 +39,35 @@ extension RiverChannel {
     }
 }
 
-/// An island in a river, which parts around it. The river widens there if it has to.
+/// An island in a river. A bank gives way only where the island would come too near it.
 struct RiverIsland: Codable, Equatable, Sendable {
-    static let lengths: ClosedRange<Double> = 8...400
-    static let widths: ClosedRange<Double> = 3...160
-
-    /// How far through its channel's points its middle is (see `RiverStop`), so it stays in the
-    /// river however that is reshaped.
+    /// How far through its channel's points it is (see `RiverStop`), so it stays in the river
+    /// however that is reshaped.
     var mark: Double
-    /// From -1, close by one bank, to 1, close by the other.
-    var side = 0.0
-    /// In the map page's points.
-    var length: Double
-    var width: Double
+    /// How far it is to one side of the middle of the river, in the map page's points.
+    var offset = 0.0
+    /// The points a smooth line round it passes through, about its middle: x along the river there
+    /// and y across it.
+    var edge: [CGPoint]
+}
+
+extension RiverIsland {
+    /// Those of the first version, which all had one shape and a size.
+    private enum FirstKeys: CodingKey {
+        case length, width
+    }
+
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        let mark = try saved.decode(Double.self, forKey: .mark)
+        guard let edge = try saved.decodeIfPresent([CGPoint].self, forKey: .edge) else {
+            let first = try decoder.container(keyedBy: FirstKeys.self)
+            let (length, width) = (try first.decode(Double.self, forKey: .length), try first.decode(Double.self, forKey: .width))
+            self.init(mark: mark, edge: Self.naturalEdge(length: length, width: width, seed: Int(mark * 1000)))
+            return
+        }
+        self.init(mark: mark, offset: try saved.decodeIfPresent(Double.self, forKey: .offset) ?? 0, edge: edge)
+    }
 }
 
 /// How a river, or a branch of one, finds its way between the points set for it.

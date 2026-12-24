@@ -33,7 +33,7 @@ enum RiverCourse {
         }
     }
 
-    /// A smooth curve passing through every point (Catmull–Rom).
+    /// A smooth curve passing through every point.
     private static func curve(through points: [CGPoint]) -> [RiverStop] {
         guard let first = points.first, let last = points.last, points.count > 2 else {
             return points.enumerated().map { RiverStop(point: $1, mark: Double($0)) }
@@ -44,10 +44,7 @@ enum RiverCourse {
             let (a, b, c, d) = (padded[index - 1], padded[index], padded[index + 1], padded[index + 2])
             for step in 1...24 {
                 let t = Double(step) / 24
-                func blend(_ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double {
-                    0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
-                }
-                curve.append(RiverStop(point: CGPoint(x: blend(a.x, b.x, c.x, d.x), y: blend(a.y, b.y, c.y, d.y)), mark: Double(index - 1) + t))
+                curve.append(RiverStop(point: .between(a, b, c, d, at: t), mark: Double(index - 1) + t))
             }
         }
         return curve

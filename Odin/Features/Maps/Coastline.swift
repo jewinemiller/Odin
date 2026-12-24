@@ -69,6 +69,13 @@ enum Coastline {
     /// How far apart the points of a coast are.
     static func step(for brush: LandBrush) -> Double { min(max(brush.width * 0.03, 0.7), 1.8) }
 
+    /// Where points of a river's banks end up once they're roughened, where its brush is `local`.
+    static func roughened(_ points: [CGPoint], brush: LandBrush, widest: Double, local: LandBrush) -> [CGPoint] {
+        let noise = CoastNoise(brush: brush, widest: widest)
+        let strengths = noise.strengths(for: local)
+        return points.map { noise.move($0, strengths: strengths) }
+    }
+
     /// Splits a path of straight lines into short steps and moves each one by the noise. A river
     /// changes along its length: `local` gives its brush at each place, no wider than `widest`.
     static func roughen(_ path: CGPath, brush: LandBrush, widest: Double? = nil, local: ((CGPoint) -> LandBrush)? = nil) -> CGPath {
