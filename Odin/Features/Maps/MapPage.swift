@@ -81,7 +81,7 @@ final class MapPageView: UIView {
     private let tethers = CAShapeLayer()
     private let courseDots = CAShapeLayer()
     private let selectedDot = CAShapeLayer()
-    /// Down the middle of the river's selected segment, or round its selected island.
+    /// Down the middle of the river's selected segment.
     private let segmentLine = CAShapeLayer()
 
     /// Shows as many ripple lines as the style has, broken up by its gaps. Lines at another spread
@@ -174,6 +174,15 @@ final class MapPageView: UIView {
         }
     }
 
+    /// Thins the coast's line as the map is zoomed far in, so it doesn't swallow small islands.
+    func thinCoast(zoom: CGFloat) {
+        let width = MapPage.coastWidth * pow(min(3 / zoom, 1), 0.75)
+        withoutAnimation {
+            coast.lineWidth = width
+            strokeCoast.lineWidth = width
+        }
+    }
+
     /// Shows a stroke of new land under way.
     func showStroke(_ path: CGPath) {
         withoutAnimation {
@@ -184,7 +193,7 @@ final class MapPageView: UIView {
 
     /// Marks where a river under way and all of its branches run, and the points set for them, the
     /// same size on screen at any zoom. Each point is tied to where the river passes it. The channel
-    /// being changed stands out, with its selected segment, point or island, which has handles. Clears the marks when there's
+    /// being changed stands out, with its selected segment and point. Clears the marks when there's
     /// no river.
     func showRiver(_ river: ShownRiver?, zoom: CGFloat) {
         let others = CGMutablePath()
@@ -222,16 +231,6 @@ final class MapPageView: UIView {
                 let isSelected = index == river.point
                 addDot(at: point, radius: isSelected ? 8 : 6, to: isSelected ? selected : dots)
             }
-            if let island = river.selectedIsland {
-                segment.addLines(between: island.outline)
-                segment.closeSubpath()
-                let handle = island.sizeHandle(zoom: zoom)
-                segment.addLines(between: [island.tip, handle])
-                selected.addRect(CGRect(x: handle.x - 6 / zoom, y: handle.y - 6 / zoom, width: 12 / zoom, height: 12 / zoom))
-                if island.canReshape(zoom: zoom) {
-                    for point in island.edge { addDot(at: point, radius: 4.5, to: selected) }
-                }
-            }
         }
         withoutAnimation {
             for (line, path) in [(otherCourses, others), (courseLine, course)] {
@@ -240,23 +239,11 @@ final class MapPageView: UIView {
                 line.lineDashPattern = [NSNumber(value: 4 / zoom), NSNumber(value: 4 / zoom)]
             }
             segmentLine.path = segment
-            segmentLine.lineWidth = (river?.island == nil ? 3 : 1.5) / zoom
-            selectedDot.path = selected
-            selectedDot.lineWidth = (river?.island == nil ? 2.5 : 1.5) / zoom
-            for (marks, path, width) in [(otherTethers, othersTies, 1), (tethers, ties, 1), (otherDots, othersDots, 1.5), (courseDots, dots, 1.5)] {
+            segmentLine.lineWidth = 3 / zoom
+            for (marks, path, width) in [(otherTethers, othersTies, 1), (tethers, ties, 1), (otherDots, othersDots, 1.5), (courseDots, dots, 1.5), (selectedDot, selected, 2.5)] {
                 marks.path = path
                 marks.lineWidth = width / zoom
             }
-        }
-    }
-
-    /// Shows the line being drawn round a new island.
-    func showIslandLine(_ line: [CGPoint], zoom: CGFloat) {
-        let path = CGMutablePath()
-        path.addLines(between: line)
-        withoutAnimation {
-            segmentLine.path = path
-            segmentLine.lineWidth = 2.5 / zoom
         }
     }
 

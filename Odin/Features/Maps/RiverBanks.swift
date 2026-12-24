@@ -14,43 +14,40 @@ enum RiverBanks {
         let right: CGPoint
     }
 
-    /// Some land with a river cut through it, and the river's islands.
-    static func cut(_ river: RiverNetwork, through land: CGPath) -> CGPath {
-        let cut = land.subtracting(outline(of: river))
-        var islands: CGPath = CGMutablePath()
-        var water: CGPath = CGMutablePath()
-        for (index, placed) in river.islands.enumerated() {
-            let widest = widest(river.courses[index], brush: river.channels[index].brush)
-            for island in placed.compactMap(\.self) {
-                let shore = CGMutablePath()
-                shore.addLines(between: island.shore)
-                shore.closeSubpath()
-                // Moved by the same noise as the banks by it, so the water between stays open.
-                func roughen(_ path: CGPath) -> CGPath {
-                    Coastline.roughen(path.normalized().flattened(threshold: 0.2), brush: river.channels[index].brush, widest: widest) { _ in island.place.brush }
-                }
-                let around = shore.copy(strokingWithWidth: island.passage * 2, lineCap: .round, lineJoin: .round, miterLimit: 1)
-                water = water.union(roughen(shore.union(around)))
-                islands = islands.union(roughen(shore))
-            }
-        }
-        return islands.isEmpty ? cut : cut.subtracting(water).union(islands)
+    /// A river's water. Its pieces overlap, so fill it with the winding rule.
+    struct Water {
+        let outline: CGPath
+        /// How far islands can go: the water and a little of its banks. Nil if it wasn't asked for.
+        let reach: CGPath?
     }
 
-    private static func widest(_ course: [RiverPlace], brush: LandBrush) -> Double { course.map(\.brush.width).max() ?? brush.width }
-
-    /// The outline of a river's water, islands and all. Its pieces overlap, so fill it with the winding rule.
-    private static func outline(of river: RiverNetwork) -> CGPath {
-        let outline = CGMutablePath()
+    static func water(of river: RiverNetwork, withReach: Bool) -> Water {
+        let whole = CGMutablePath()
+        var reach: CGPath = CGMutablePath()
         for (channel, course) in zip(river.channels, river.courses) {
-            outline.addPath(self.outline(along: course, brush: channel.brush))
+            let outline = outline(along: course, brush: channel.brush)
+            whole.addPath(outline)
+            guard withReach else { continue }
+            let water = outline.normalized()
+            let margin = min(max(channel.brush.width * 0.15, 1), 4)
+            let edge = water.copy(strokingWithWidth: margin * 2, lineCap: .round, lineJoin: .round, miterLimit: 1)
+            reach = reach.union(water).union(edge)
         }
-        return outline
+        return Water(outline: whole, reach: withReach ? reach : nil)
+    }
+
+    /// Some land with a river cut through it, and what's drawn in the river. Give the river's water
+    /// if it's been worked out.
+    static func cut(_ river: RiverNetwork, through land: CGPath, water: Water? = nil) -> CGPath {
+        let water = water ?? self.water(of: river, withReach: !river.islands.isEmpty)
+        let cut = land.subtracting(water.outline)
+        guard !river.islands.isEmpty, let reach = water.reach else { return cut }
+        return river.islands.applied(to: cut, within: reach)
     }
 
     private static func outline(along course: [RiverPlace], brush: LandBrush) -> CGPath {
         let outline = CGMutablePath()
-        let widest = widest(course, brush: brush)
+        let widest = course.map(\.brush.width).max() ?? brush.width
         let sections = course.indices.map { section(at: $0, of: course) }
         for start in stride(from: 0, to: max(sections.count - 1, 0), by: pieceLength) {
             let piece = sections[start...min(start + pieceLength, sections.count - 1)]

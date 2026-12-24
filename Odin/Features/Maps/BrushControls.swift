@@ -6,8 +6,10 @@ struct BrushControls: View {
     let controller: MapCanvasController
     @Binding var mode: MapMode
     @Binding var tool: MapTool
-    /// The brush of the land brush and the eraser.
+    /// The brush of the land brush and the eraser, or the one for islands while those are edited.
     @Binding var brush: LandBrush
+    /// Which of those two draws while islands are edited; the river stays the tool in use.
+    @Binding var isErasingIslands: Bool
     /// The settings of the river tool. Those of a river's course are in `RiverControls`.
     @Binding var river: RiverSettings
     /// Whether one of the brush's sliders is being dragged.
@@ -53,19 +55,27 @@ struct BrushControls: View {
         }
     }
 
+    private var isEditingIslands: Bool { tool == .river && controller.river.isEditingIslands }
+
+    /// The tool that shows as the one in use.
+    private var shownTool: MapTool {
+        guard isEditingIslands else { return tool }
+        return isErasingIslands ? .eraser : .land
+    }
+
     private var riverWidthTitle: String {
         if controller.river.segment != nil { return "Segment Width" }
         return controller.river.isBranch ? "Branch Width" : "River Width"
     }
 
     private var sliders: some View {
-        HStack(spacing: tool == .river ? 12 : 16) {
-            if tool == .river {
+        HStack(spacing: shownTool == .river ? 12 : 16) {
+            if shownTool == .river {
                 MapSlider(title: riverWidthTitle, value: $river.brush.width, range: RiverStyle.widths, minWidth: 90)
                 MapSlider(title: "Width Variation", value: $river.style.widthVariation, range: 0...1, minWidth: 90)
                 MapSlider(title: "Bank Roughness", value: $river.brush.roughness, range: 0...1, minWidth: 90)
             } else {
-                MapSlider(title: "Brush Size", value: $brush.width, range: LandBrush.widths) { isAdjusting = $0 }
+                MapSlider(title: "Brush Size", value: $brush.width, range: isEditingIslands ? RiverIslands.brushWidths : LandBrush.widths, isFinerWhenSmall: true) { isAdjusting = $0 }
                 MapSlider(title: "Roughness", value: $brush.roughness, range: 0...1) { isAdjusting = $0 }
             }
         }
@@ -73,17 +83,24 @@ struct BrushControls: View {
         .opacity(mode == .pan ? 0.4 : 1)
     }
 
-    /// Picking a tool also starts drawing with it.
+    /// Picking a tool also starts drawing with it. While islands are edited the land brush and the
+    /// eraser are for those, and the river goes back to its course.
+    private func pick(_ choice: MapTool) {
+        mode = .draw
+        guard isEditingIslands else { return tool = choice }
+        isErasingIslands = choice == .eraser
+        if choice == .river { controller.changeRiver { $0.setEditingIslands(false) } }
+    }
+
     private func toolButton(_ choice: MapTool) -> some View {
         Button {
-            tool = choice
-            mode = .draw
+            pick(choice)
         } label: {
-            MapToolIcon(tool: choice, isSelected: tool == choice)
+            MapToolIcon(tool: choice, isSelected: shownTool == choice)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(choice.rawValue)
-        .accessibilityAddTraits(tool == choice ? .isSelected : [])
+        .accessibilityAddTraits(shownTool == choice ? .isSelected : [])
     }
 }
 
@@ -93,6 +110,8 @@ struct MapSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var minWidth: CGFloat = 130
+    /// Whether more of the slider is given to its small values, for a wide range.
+    var isFinerWhenSmall = false
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     var body: some View {
@@ -102,9 +121,19 @@ struct MapSlider: View {
                 .foregroundStyle(Color.odinInkFaded)
                 .lineLimit(1)
                 .accessibilityHidden(true)
-            Slider(value: $value, in: range) { Text(title) } onEditingChanged: { onEditingChanged($0) }
+            Slider(value: position, in: 0...1) { Text(title) } onEditingChanged: { onEditingChanged($0) }
         }
         .frame(minWidth: minWidth, idealWidth: minWidth)
+    }
+
+    private var position: Binding<Double> {
+        let power: Double = isFinerWhenSmall ? 3 : 1
+        let size = range.upperBound - range.lowerBound
+        return Binding {
+            pow(min(max((value - range.lowerBound) / size, 0), 1), 1 / power)
+        } set: {
+            value = range.lowerBound + size * pow($0, power)
+        }
     }
 }
 

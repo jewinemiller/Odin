@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Shown over the foot of the map while the river tool is in use: what to do next, whether the
 /// settings are for the whole river (or branch) or one segment of it, how that winds and widens, and
-/// buttons to add a branch or an island, remove the selected point, island or a segment's settings, finish the river, drop
+/// buttons to add a branch, draw islands, remove the selected point or a segment's settings, finish the river, drop
 /// the changes, or delete a branch or a river being edited. Its width, how that varies and its
 /// roughness are in the strip below.
 struct RiverControls: View {
@@ -11,6 +11,32 @@ struct RiverControls: View {
     @Binding var style: RiverStyle
 
     var body: some View {
+        Group {
+            if river.isEditingIslands { islandControls } else { riverControls }
+        }
+        .frame(maxWidth: 720)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color.odinParchment)
+        .overlay(alignment: .top) { OdinHairline() }
+    }
+
+    /// The brush and the eraser are in the strip below.
+    private var islandControls: some View {
+        HStack(spacing: 16) {
+            Text("Draw islands in the river with the land brush, or rub them out with the eraser. Pinch to zoom in.")
+                .font(.odinCaption)
+                .foregroundStyle(Color.odinInkFaded)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Done") { controller.changeRiver { $0.setEditingIslands(false) } }
+                .font(.odinHeadline)
+                .bold()
+        }
+        .frame(minHeight: 36)
+    }
+
+    private var riverControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 16) {
                 Text(hint)
@@ -23,19 +49,18 @@ struct RiverControls: View {
             .frame(minHeight: 36)
             HStack(spacing: 12) {
                 scopePicker
-                addButton("Add Branch", systemImage: "arrow.triangle.branch", adding: .branch)
-                addButton("Add Island", systemImage: "oval.inset.filled", adding: .island)
+                iconButton("Add Branch", systemImage: "arrow.triangle.branch") { controller.changeRiver { $0.setAddingBranch(!$0.isAddingBranch) } }
+                    .foregroundStyle(river.isAddingBranch ? Color.odinGold : river.isRiver ? Color.odinForest : Color.odinInkGhost)
+                    .disabled(!river.isRiver)
+                    .accessibilityAddTraits(river.isAddingBranch ? .isSelected : [])
+                iconButton("Edit Islands", systemImage: "oval.inset.filled") { controller.changeRiver { $0.setEditingIslands(true) } }
+                    .foregroundStyle(river.isRiver ? Color.odinForest : Color.odinInkGhost)
+                    .disabled(!river.isRiver)
                 iconButton("Reverse Flow", systemImage: "arrow.left.arrow.right") { style.isReversed.toggle() }
                     .disabled(isSegment || !river.hasDirection)
             }
             sliders
         }
-        .frame(maxWidth: 720)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .background(Color.odinParchment)
-        .overlay(alignment: .top) { OdinHairline() }
     }
 
     @ViewBuilder
@@ -44,9 +69,6 @@ struct RiverControls: View {
             Button("Reset Segment", systemImage: "arrow.counterclockwise") { controller.changeRiver { $0.resetSegment() } }
                 .labelStyle(.iconOnly)
                 .disabled(!river.canResetSegment)
-        } else if river.island != nil {
-            Button("Remove Island", systemImage: "minus.circle") { controller.changeRiver { $0.removeIsland() } }
-                .labelStyle(.iconOnly)
         } else {
             Button("Remove Point", systemImage: "minus.circle") { controller.changeRiver { $0.removePoint() } }
                 .labelStyle(.iconOnly)
@@ -68,15 +90,6 @@ struct RiverControls: View {
         Button(title, systemImage: "trash", role: .destructive, action: action)
             .labelStyle(.iconOnly)
             .foregroundStyle(Color.odinEmber)
-    }
-
-    /// Has the next touch place something on the river.
-    private func addButton(_ title: String, systemImage: String, adding addition: RiverAddition) -> some View {
-        let isOn = river.adding == addition
-        return iconButton(title, systemImage: systemImage) { controller.changeRiver { $0.toggleAdding(addition) } }
-            .foregroundStyle(isOn ? Color.odinGold : river.isRiver ? Color.odinForest : Color.odinInkGhost)
-            .disabled(!river.isRiver)
-            .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func iconButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
@@ -117,13 +130,8 @@ struct RiverControls: View {
     private var isSegment: Bool { river.segment != nil }
 
     private var hint: String {
-        switch river.adding {
-        case .branch: return "Drag from the river to where the branch ends, or just tap the river."
-        case .island: return "Draw the island's outline on the river, or just tap for a natural one."
-        case nil: break
-        }
+        if river.isAddingBranch { return "Drag from the river to where the branch ends, or just tap the river." }
         if isSegment { return "Tap a stretch of the river to change just that part." }
-        if river.island != nil { return "Drag the island to move it, its square to resize it, or its dots to reshape it. Zoom in if it has no dots." }
         if river.isBranch { return "Drag points to reshape the branch. Tap the river to go back to it." }
         return switch river.points.count {
         case 0: "Tap where a new river starts, or tap a river to change it."

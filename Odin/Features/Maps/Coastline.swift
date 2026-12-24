@@ -44,7 +44,7 @@ enum Coastline {
         let smooth = spine
             .copy(strokingWithWidth: stroke.brush.width, lineCap: .round, lineJoin: .round, miterLimit: 1)
             .normalized()
-            .flattened(threshold: 0.2)
+            .flattened(threshold: min(stroke.brush.width / 30, 0.2))
         return roughen(smooth, brush: stroke.brush)
     }
 
@@ -69,20 +69,17 @@ enum Coastline {
     /// How far apart the points of a coast are.
     static func step(for brush: LandBrush) -> Double { min(max(brush.width * 0.03, 0.7), 1.8) }
 
-    /// Where points of a river's banks end up once they're roughened, where its brush is `local`.
-    static func roughened(_ points: [CGPoint], brush: LandBrush, widest: Double, local: LandBrush) -> [CGPoint] {
-        let noise = CoastNoise(brush: brush, widest: widest)
-        let strengths = noise.strengths(for: local)
-        return points.map { noise.move($0, strengths: strengths) }
-    }
+    /// Brushes narrower than this leave a finer coast, to be seen close up. Rivers don't.
+    private static let fineWidth = 6.0
 
     /// Splits a path of straight lines into short steps and moves each one by the noise. A river
     /// changes along its length: `local` gives its brush at each place, no wider than `widest`.
     static func roughen(_ path: CGPath, brush: LandBrush, widest: Double? = nil, local: ((CGPoint) -> LandBrush)? = nil) -> CGPath {
         guard local != nil || brush.roughness > 0 else { return path }
-        let noise = CoastNoise(brush: brush, widest: widest ?? brush.width)
+        let fineness = local == nil ? min(brush.width / fineWidth, 1) : 1
+        let noise = CoastNoise(brush: brush, widest: widest ?? brush.width, smallest: 1.6 * fineness)
         let usual = noise.strengths(for: brush)
-        let step = step(for: brush)
+        let step = step(for: brush) * fineness
         let rough = CGMutablePath()
         var first = CGPoint.zero
         var last = CGPoint.zero
@@ -129,12 +126,13 @@ private struct CoastNoise {
     private let layers: [Layer]
     private let width: Double
 
-    init(brush: LandBrush, widest: Double) {
+    /// No layer is of bumps smaller than `smallest`.
+    init(brush: LandBrush, widest: Double, smallest: Double) {
         width = brush.width
         let broadest = -max(Int(log2(max(widest / brush.width, 1)).rounded(.up)), 0)
         var layers: [Layer] = []
         var size = brush.width * 0.9 * pow(2, Double(-broadest))
-        while size > 1.6 {
+        while size > smallest {
             layers.append(Layer(size: size, level: broadest + layers.count))
             size /= 2
         }
