@@ -8,8 +8,8 @@ struct BrushControls: View {
     @Binding var tool: MapTool
     /// The brush of the land brush and the eraser.
     @Binding var brush: LandBrush
-    /// The brush of the river tool.
-    @Binding var riverBrush: LandBrush
+    /// The settings of the river tool. Those of a river's course are in `RiverControls`.
+    @Binding var river: RiverSettings
     /// Whether one of the brush's sliders is being dragged.
     @Binding var isAdjusting: Bool
 
@@ -59,10 +59,11 @@ struct BrushControls: View {
     }
 
     private var sliders: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: tool == .river ? 12 : 16) {
             if tool == .river {
-                MapSlider(title: riverWidthTitle, value: $riverBrush.width, range: RiverStyle.widths)
-                MapSlider(title: "Bank Roughness", value: $riverBrush.roughness, range: 0...1)
+                MapSlider(title: riverWidthTitle, value: $river.brush.width, range: RiverStyle.widths, minWidth: 90)
+                MapSlider(title: "Width Variation", value: $river.style.widthVariation, range: 0...1, minWidth: 90)
+                MapSlider(title: "Bank Roughness", value: $river.brush.roughness, range: 0...1, minWidth: 90)
             } else {
                 MapSlider(title: "Brush Size", value: $brush.width, range: LandBrush.widths) { isAdjusting = $0 }
                 MapSlider(title: "Roughness", value: $brush.roughness, range: 0...1) { isAdjusting = $0 }

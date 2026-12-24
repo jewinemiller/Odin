@@ -201,7 +201,12 @@ struct RiverDraft {
         let branch = RiverChannel(
             points: [place.point, end],
             brush: LandBrush(width: max(width, RiverStyle.widths.lowerBound), roughness: segment.roughness ?? channel.brush.roughness),
-            style: RiverStyle(meander: segment.meander ?? channel.style.meander, isReversed: isJoining, seed: channel.style.seed + network.channels.count * 97),
+            style: RiverStyle(
+                meander: segment.meander ?? channel.style.meander,
+                widthVariation: channel.style.widthVariation(ofSegment: place.segment),
+                isReversed: isJoining,
+                seed: channel.style.seed + network.channels.count * 97
+            ),
             origin: .init(channel: parent, mark: place.mark)
         )
         return RiverNetwork(network.channels + [branch])
@@ -263,6 +268,7 @@ struct RiverDraft {
         shown.brush.width = own.width ?? current.brush.width
         shown.brush.roughness = own.roughness ?? current.brush.roughness
         shown.style.meander = own.meander ?? current.style.meander
+        shown.style.widthVariation = current.style.widthVariation(ofSegment: segment)
         return shown
     }
 
@@ -281,6 +287,7 @@ struct RiverDraft {
                 if new.brush.width != old.brush.width { own.width = new.brush.width }
                 if new.brush.roughness != old.brush.roughness { own.roughness = new.brush.roughness }
                 if new.style.meander != old.style.meander { own.meander = new.style.meander }
+                if new.style.widthVariation != old.style.widthVariation { own.widthVariation = new.style.widthVariation }
                 if new.style.widening != old.style.widening { own.widening = new.style.widening }
                 if new.style.wideningSpeed != old.style.wideningSpeed { own.wideningSpeed = new.style.wideningSpeed }
                 own.seed = own.seed ?? Self.newSeed()

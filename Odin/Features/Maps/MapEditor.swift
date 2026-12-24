@@ -46,7 +46,7 @@ struct MapEditor: View {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .horizontal)
-            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, riverBrush: $controller.riverSettings.brush, isAdjusting: $isAdjustingBrush)
+            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, river: $controller.riverSettings, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)

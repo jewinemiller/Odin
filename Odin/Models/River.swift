@@ -33,6 +33,8 @@ struct RiverStyle: Codable, Equatable, Sendable {
     /// From 0, following its path closely, through 1, winding in wide bends and straying from the
     /// path, to 2, doubling back on itself.
     var meander = 0.4
+    /// From 0, the same width everywhere, to 1, much wider round its bends than along its straights.
+    var widthVariation = 0.0
     /// How much wider than its brush it gets by the end of its last segment, in the map page's points.
     var widening = 0.0
     /// From 0, widening steadily all along the segment, to 1, suddenly at its end.
@@ -52,12 +54,13 @@ struct RiverSegment: Codable, Equatable, Sendable {
     var width: Double?
     var roughness: Double?
     var meander: Double?
+    var widthVariation: Double?
     var widening: Double?
     var wideningSpeed: Double?
     /// Picks the segment's own bends. The two halves of a split segment share it, and so stay one run.
     var seed: Int?
 
-    var isPlain: Bool { width == nil && roughness == nil && meander == nil && widening == nil && wideningSpeed == nil }
+    var isPlain: Bool { width == nil && roughness == nil && meander == nil && widthVariation == nil && widening == nil && wideningSpeed == nil }
 }
 
 extension RiverStyle {
@@ -67,6 +70,7 @@ extension RiverStyle {
         let saved = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             meander: try saved.decode(Double.self, forKey: .meander),
+            widthVariation: try saved.decodeIfPresent(Double.self, forKey: .widthVariation) ?? 0,
             widening: try saved.decodeIfPresent(Double.self, forKey: .widening) ?? 0,
             wideningSpeed: try saved.decodeIfPresent(Double.self, forKey: .wideningSpeed) ?? 0,
             isReversed: try saved.decodeIfPresent(Bool.self, forKey: .isReversed) ?? false,
@@ -94,6 +98,8 @@ extension RiverStyle {
 
     /// The segment that ends at the river's mouth, of a river with so many.
     func lastSegment(of count: Int) -> Int { isReversed ? 0 : count - 1 }
+
+    func widthVariation(ofSegment index: Int) -> Double { segment(index).widthVariation ?? widthVariation }
 
     /// How much a segment widens. The river's own widening is for its last segment only.
     func widening(ofSegment index: Int, of count: Int) -> Double {
