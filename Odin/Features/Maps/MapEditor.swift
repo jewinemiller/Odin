@@ -20,9 +20,9 @@ struct MapEditor: View {
     // Kept from one map to the next.
     @AppStorage("landBrushWidth") private var brushWidth = LandBrush().width
     @AppStorage("landBrushRoughness") private var brushRoughness = LandBrush().roughness
-    @AppStorage("islandBrushWidth") private var islandBrushWidth = 3.0
-    @AppStorage("islandBrushRoughness") private var islandBrushRoughness = LandBrush().roughness
-    @State private var isErasingIslands = false
+    @AppStorage("islandBrushWidth") private var paintBrushWidth = 3.0
+    @AppStorage("islandBrushRoughness") private var paintBrushRoughness = LandBrush().roughness
+    @State private var paintTool = RiverPaintTool.land
     @State private var riverControlsHeight: CGFloat = 0
 
     /// A blank map opens ready to draw, any other ready to look around.
@@ -32,12 +32,12 @@ struct MapEditor: View {
         _mode = State(initialValue: controller.isBlank ? .draw : .pan)
     }
 
-    private var isEditingIslands: Bool { tool == .river && controller.river.isEditingIslands }
+    private var isPainting: Bool { tool == .river && controller.river.isPainting }
 
-    /// Islands have a brush of their own.
+    /// Drawing on a river has a brush of its own.
     private var brush: Binding<LandBrush> {
-        let width = isEditingIslands ? $islandBrushWidth : $brushWidth
-        let roughness = isEditingIslands ? $islandBrushRoughness : $brushRoughness
+        let width = isPainting ? $paintBrushWidth : $brushWidth
+        let roughness = isPainting ? $paintBrushRoughness : $brushRoughness
         return Binding {
             LandBrush(width: width.wrappedValue, roughness: roughness.wrappedValue)
         } set: {
@@ -49,8 +49,8 @@ struct MapEditor: View {
     /// The tool whose brush is previewed; none for a river's course.
     private var previewedTool: MapTool? {
         guard tool == .river else { return tool }
-        guard isEditingIslands else { return nil }
-        return isErasingIslands ? .eraser : .land
+        guard isPainting, paintTool != .waterfall else { return nil }
+        return [.eraser, .lake, .oxbow].contains(paintTool) ? .eraser : .land
     }
 
     private var showsRiverControls: Bool { tool == .river && mode == .draw }
@@ -61,7 +61,7 @@ struct MapEditor: View {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .horizontal)
-            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, isErasingIslands: $isErasingIslands, river: $controller.riverSettings, isAdjusting: $isAdjustingBrush)
+            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, paintTool: $paintTool, river: $controller.riverSettings, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)
@@ -70,7 +70,7 @@ struct MapEditor: View {
         }
         .onChange(of: brush.wrappedValue, showPreview)
         .onChange(of: isAdjustingBrush, showPreview)
-        .onChange(of: isEditingIslands) { isErasingIslands = false }
+        .onChange(of: isPainting) { paintTool = .land }
         // Picking another tool keeps the river under way.
         .onChange(of: tool) { controller.finishRiver() }
         .onDisappear { controller.finish() }
@@ -92,7 +92,7 @@ struct MapEditor: View {
     @ViewBuilder
     private var canvas: some View {
         if controller.strokes != nil {
-            MapCanvas(controller: controller, mode: mode, tool: tool, brush: brush.wrappedValue, isErasingIslands: isErasingIslands, roomBelow: showsRiverControls ? riverControlsHeight : 0)
+            MapCanvas(controller: controller, mode: mode, tool: tool, brush: brush.wrappedValue, paintTool: paintTool, roomBelow: showsRiverControls ? riverControlsHeight : 0)
                 .accessibilityLabel("Map of \(map.title)")
                 .overlay {
                     if showsPreview, mode == .draw, let previewedTool { BrushPreview(tool: previewedTool, brush: brush.wrappedValue, zoom: controller.zoom) }
@@ -100,7 +100,7 @@ struct MapEditor: View {
                 .clipped()
                 .overlay(alignment: .bottom) {
                     if showsRiverControls {
-                        RiverControls(controller: controller, style: $controller.riverSettings.style)
+                        RiverControls(controller: controller, style: $controller.riverSettings.style, paintTool: $paintTool)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { riverControlsHeight = $0 }
                     }
                 }

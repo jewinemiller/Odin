@@ -2,17 +2,19 @@ import SwiftUI
 
 /// Shown over the foot of the map while the river tool is in use: what to do next, whether the
 /// settings are for the whole river (or branch) or one segment of it, how that winds and widens, and
-/// buttons to add a branch, draw islands, remove the selected point or a segment's settings, finish the river, drop
+/// buttons to add a branch, draw on the river, start it from a lake or streams, remove the selected point or a segment's settings, finish the river, drop
 /// the changes, or delete a branch or a river being edited. Its width, how that varies and its
 /// roughness are in the strip below.
 struct RiverControls: View {
     let controller: MapCanvasController
     /// Of the river, branch or segment the controls are for.
     @Binding var style: RiverStyle
+    /// What draws on the river.
+    @Binding var paintTool: RiverPaintTool
 
     var body: some View {
         Group {
-            if river.isEditingIslands { islandControls } else { riverControls }
+            if river.isPainting { paintControls } else { riverControls }
         }
         .frame(maxWidth: 720)
         .padding(.horizontal, 16)
@@ -22,18 +24,41 @@ struct RiverControls: View {
         .overlay(alignment: .top) { OdinHairline() }
     }
 
-    /// The brush and the eraser are in the strip below.
-    private var islandControls: some View {
-        HStack(spacing: 16) {
-            Text("Draw islands in the river with the land brush, or rub them out with the eraser. Pinch to zoom in.")
-                .font(.odinCaption)
-                .foregroundStyle(Color.odinInkFaded)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Done") { controller.changeRiver { $0.setEditingIslands(false) } }
-                .font(.odinHeadline)
-                .bold()
+    /// Islands and the eraser are in the strip below, with the brush's size and roughness.
+    private var paintControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 16) {
+                Text(paintHint)
+                    .font(.odinCaption)
+                    .foregroundStyle(Color.odinInkFaded)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Done") { controller.changeRiver { $0.setPainting(false) } }
+                    .font(.odinHeadline)
+                    .bold()
+            }
+            .frame(minHeight: 36)
+            HStack(spacing: 8) {
+                ForEach(RiverPaintTool.allCases.filter { $0 != .land && $0 != .eraser }, id: \.self) { choice in
+                    Button { paintTool = choice } label: { RiverPaintIcon(tool: choice, isSelected: paintTool == choice) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(choice.rawValue)
+                        .accessibilityAddTraits(paintTool == choice ? .isSelected : [])
+                }
+            }
         }
-        .frame(minHeight: 36)
+    }
+
+    private var paintHint: String {
+        switch paintTool {
+        case .land: "Islands: draw land in the river."
+        case .eraser: "Eraser: rub out anything drawn on the river."
+        case .sand: "Sand: draw sandbars and beaches in the river."
+        case .lake: "Lake: draw open water anywhere along the river."
+        case .marsh: "Marsh: draw reeds over land or water."
+        case .rapids: "Rapids: draw broken water in the river."
+        case .waterfall: "Waterfall: tap the river to set one, or tap one to remove it."
+        case .oxbow: "Oxbow Lake: tap beside the river. Brush Size sets its width."
+        }
     }
 
     private var riverControls: some View {
@@ -53,14 +78,32 @@ struct RiverControls: View {
                     .foregroundStyle(river.isAddingBranch ? Color.odinGold : river.isRiver ? Color.odinForest : Color.odinInkGhost)
                     .disabled(!river.isRiver)
                     .accessibilityAddTraits(river.isAddingBranch ? .isSelected : [])
-                iconButton("Edit Islands", systemImage: "oval.inset.filled") { controller.changeRiver { $0.setEditingIslands(true) } }
+                iconButton("Draw on River", systemImage: "paintbrush.pointed") { controller.changeRiver { $0.setPainting(true) } }
                     .foregroundStyle(river.isRiver ? Color.odinForest : Color.odinInkGhost)
                     .disabled(!river.isRiver)
                 iconButton("Reverse Flow", systemImage: "arrow.left.arrow.right") { style.isReversed.toggle() }
-                    .disabled(isSegment || !river.hasDirection)
+                    .disabled(isSegment || !river.isRiver)
+                featureMenu
             }
             sliders
         }
+    }
+
+    /// Ways to start the river, and lines to show its flow.
+    private var featureMenu: some View {
+        Menu("More for This River", systemImage: "ellipsis.circle") {
+            Toggle("Flow Lines", systemImage: "water.waves", isOn: Binding { river.hasFlowLines } set: { _ in controller.changeRiver { $0.toggleFlowLines() } })
+            Section("Where It Starts") {
+                Button("Headwaters", systemImage: "arrow.triangle.merge") { controller.changeRiver { $0.addHeadwaters() } }
+                Button("Lake", systemImage: "drop.fill") { controller.changeRiver { $0.addSource(isSpring: false) } }
+                Button("Spring", systemImage: "drop") { controller.changeRiver { $0.addSource(isSpring: true) } }
+            }
+            .disabled(!river.isRiver)
+        }
+        .labelStyle(.iconOnly)
+        .font(.odinHeadline)
+        .frame(minWidth: 40, minHeight: 36)
+        .contentShape(.rect)
     }
 
     @ViewBuilder
@@ -137,6 +180,40 @@ struct RiverControls: View {
         case 0: "Tap where a new river starts, or tap a river to change it."
         case 1: "Tap where it goes next."
         default: "Drag points or the river to reshape it. Tap a point to select it."
+        }
+    }
+}
+
+/// Something to draw on a river, as a small tile of map.
+private struct RiverPaintIcon: View {
+    let tool: RiverPaintTool
+    let isSelected: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.title3)
+            .foregroundStyle(tool == .marsh ? Color.odinReed : Color.odinInk)
+            .mapToolTile(background, isSelected: isSelected)
+    }
+
+    private var symbol: String {
+        switch tool {
+        case .land: "oval.fill"
+        case .eraser: "eraser"
+        case .sand: "circle.dotted"
+        case .lake: "drop"
+        case .marsh: "leaf"
+        case .rapids: "water.waves"
+        case .waterfall: "arrow.down.to.line"
+        case .oxbow: "moon"
+        }
+    }
+
+    private var background: Color {
+        switch tool {
+        case .sand: .odinSand
+        case .rapids, .waterfall, .lake: .odinOcean
+        case .land, .eraser, .marsh, .oxbow: .odinLand
         }
     }
 }

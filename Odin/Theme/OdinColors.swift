@@ -22,6 +22,10 @@ extension Color {
     static let odinOcean = Color(hex: 0xB9C8D4)          // the sea a map starts as
     static let odinRipple = Color(hex: 0x4F6E80)         // ripple lines off its coasts
     static let odinLand = Color(hex: 0xEFE3C4)           // land drawn on it
+    static let odinSand = Color(hex: 0xF9F1D8)           // sandbars and beaches: paler than land
+    static let odinSandEdge = Color(hex: 0xB59F6E)       // the line round them
+    static let odinFoam = Color(hex: 0xFFFFFF)           // rapids and falling water
+    static let odinReed = Color(hex: 0x5F7049)           // marsh reeds
 
     init(hex: UInt32, opacity: Double = 1) {
         self.init(

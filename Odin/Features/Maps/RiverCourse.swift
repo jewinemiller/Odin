@@ -20,10 +20,10 @@ struct RiverPlace {
 enum RiverCourse {
     /// Every place along the river, close together and evenly spaced, from the first point set for it
     /// to the last.
-    static func places(through points: [CGPoint], brush: LandBrush, style: RiverStyle) -> [RiverPlace] {
+    static func places(through points: [CGPoint], brush: LandBrush, style: RiverStyle, outflow: CGVector? = nil) -> [RiverPlace] {
         guard points.count > 1 else { return points.map { RiverPlace(point: $0, brush: brush, mark: 0, segment: 0) } }
         let segmentCount = points.count - 1
-        let path = wander(RiverPath(curve(through: points)), style: style)
+        let path = wander(RiverPath(curve(through: points, outflow: outflow, isReversed: style.isReversed)), style: style)
         let line = meander(along: path, segmentCount: segmentCount, width: brush.width, style: style)
         let course = RiverPath(line, spacing: Coastline.step(for: brush))
         let profile = RiverProfile(course: course, segmentCount: segmentCount, brush: brush, style: style)
@@ -33,12 +33,18 @@ enum RiverCourse {
         }
     }
 
-    /// A smooth curve passing through every point (Catmull–Rom).
-    private static func curve(through points: [CGPoint]) -> [RiverStop] {
-        guard let first = points.first, let last = points.last, points.count > 2 else {
+    /// A smooth curve passing through every point (Catmull–Rom). With an outflow it turns that way
+    /// at the river's mouth.
+    private static func curve(through points: [CGPoint], outflow: CGVector?, isReversed: Bool) -> [RiverStop] {
+        guard let first = points.first, let last = points.last, points.count > 2 || (outflow != nil && points.count > 1) else {
             return points.enumerated().map { RiverStop(point: $1, mark: Double($0)) }
         }
-        let padded = [first] + points + [last]
+        var padded = [first] + points + [last]
+        if let outflow {
+            let (mouth, before) = isReversed ? (0, 2) : (padded.count - 1, padded.count - 3)
+            let run = 2 * padded[before].distance(to: isReversed ? first : last)
+            padded[mouth] = CGPoint(x: padded[before].x + outflow.dx * run, y: padded[before].y + outflow.dy * run)
+        }
         var curve = [RiverStop(point: first, mark: 0)]
         for index in 1..<(padded.count - 2) {
             let (a, b, c, d) = (padded[index - 1], padded[index], padded[index + 1], padded[index + 2])

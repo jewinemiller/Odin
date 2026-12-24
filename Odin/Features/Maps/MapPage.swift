@@ -19,7 +19,8 @@ enum MapPage {
         format.scale = 1
         format.opaque = true
         let page = CGRect(origin: .zero, size: size)
-        let land = Landmass.stages(of: strokes, last: 1).last ?? CGMutablePath()
+        let ground = Landmass.stages(of: strokes, last: 1).last ?? MapGround()
+        let land = ground.land
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             let context = renderer.cgContext
 
@@ -36,6 +37,14 @@ enum MapPage {
                 context.strokePath()
             }
 
+            func scenery(aboveLand isAbove: Bool) {
+                for layer in MapScenery.allCases where layer.isAboveLand == isAbove {
+                    guard let path = ground.scenery[layer] else { continue }
+                    if let color = layer.fill { fill(path, with: color) }
+                    line(path, width: layer.width / 1.5, color: layer.color)
+                }
+            }
+
             context.setLineJoin(.round)
             fill(CGPath(rect: page, transform: nil), with: .odinOcean)
             let dashes = CoastRipples.dashes(gap: ripples.gap) ?? []
@@ -44,8 +53,10 @@ enum MapPage {
                 line(ripple, width: rippleWidth, color: .odinRipple.opacity(CoastRipples.opacity(ofLine: index)))
             }
             context.setLineDash(phase: 0, lengths: [])
+            scenery(aboveLand: false)
             line(land, width: coastWidth, color: .odinInk)
             fill(land, with: .odinLand)
+            scenery(aboveLand: true)
             inkPicture(ink, scale: 1)?.draw(in: page)
         }
     }
@@ -61,6 +72,30 @@ enum MapPage {
     }
 }
 
+extension MapScenery {
+    var color: Color {
+        switch self {
+        case .current: .odinRipple.opacity(0.45)
+        case .sand: .odinSandEdge
+        case .foam: .odinFoam
+        case .falls: .odinInk
+        case .reeds: .odinReed
+        }
+    }
+
+    var fill: Color? { self == .sand ? .odinSand : nil }
+
+    var width: CGFloat {
+        switch self {
+        case .current: 0.5
+        case .sand: 0.6
+        case .foam: 0.6
+        case .falls: 0.9
+        case .reeds: 0.55
+        }
+    }
+}
+
 /// Shows the page while it's being drawn on. The stroke under way has layers of its own, so the
 /// rest of the land isn't drawn again as it grows.
 final class MapPageView: UIView {
@@ -72,6 +107,9 @@ final class MapPageView: UIView {
     private let strokeCoast = CAShapeLayer()
     private let land = CAShapeLayer()
     private let strokeLand = CAShapeLayer()
+    private let scenery = MapScenery.allCases.map { (kind: $0, layer: CAShapeLayer()) }
+    /// Sand, marsh or rapids as they're drawn.
+    private let wash = CAShapeLayer()
     // A river under way: the channel being changed, and the rest of it fainter beneath.
     private let otherCourses = CAShapeLayer()
     private let otherTethers = CAShapeLayer()
@@ -109,10 +147,13 @@ final class MapPageView: UIView {
             addLine(ripple, width: MapPage.rippleWidth, color: .odinRipple.opacity(CoastRipples.opacity(ofLine: index)))
         }
         addFill(rippleCover, color: .odinOcean)
+        addScenery(aboveLand: false)
         addLine(coast, width: MapPage.coastWidth, color: .odinInk)
         addLine(strokeCoast, width: MapPage.coastWidth, color: .odinInk)
         addFill(land, color: .odinLand)
         addFill(strokeLand, color: .odinLand)
+        addScenery(aboveLand: true)
+        addFill(wash, color: .odinSand)
         addLine(otherCourses, width: 1, color: .odinEmber.opacity(0.6))
         addTethers(otherTethers, opacity: 0.6)
         addFill(otherDots, color: .odinVellum)
@@ -150,13 +191,38 @@ final class MapPageView: UIView {
         layer.addSublayer(fill)
     }
 
+    private func addScenery(aboveLand isAbove: Bool) {
+        for (kind, layer) in scenery where kind.isAboveLand == isAbove {
+            addLine(layer, width: kind.width, color: kind.color)
+            layer.fillColor = kind.fill.map { UIColor($0).cgColor }
+            layer.lineCap = .round
+        }
+    }
+
     private func addTethers(_ tethers: CAShapeLayer, opacity: Float) {
         addFill(tethers, color: .odinEmber)
         tethers.strokeColor = UIColor(Color.odinEmber).cgColor
         tethers.opacity = opacity
     }
 
-    /// Shows the land, in place of any stroke under way.
+    /// Shows the map as it is, in place of any stroke under way.
+    func show(_ ground: MapGround) {
+        showLand(ground.land)
+        withoutAnimation {
+            for (kind, layer) in scenery { layer.path = ground.scenery[kind] }
+            wash.path = nil
+        }
+    }
+
+    /// Shows sand, marsh or rapids as they're drawn.
+    func showWash(_ path: CGPath, color: Color) {
+        withoutAnimation {
+            wash.path = path
+            wash.fillColor = UIColor(color).cgColor
+        }
+    }
+
+    /// Shows only the land, in place of any stroke under way.
     func showLand(_ path: CGPath) {
         withoutAnimation {
             coast.path = path

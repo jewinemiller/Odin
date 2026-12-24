@@ -14,6 +14,11 @@ struct LandBrush: Codable, Equatable, Sendable {
 /// One stroke of the land brush or the eraser, or a river. Only its path and brush are saved; the coast is worked out from
 /// them by `Coastline`, always the same way.
 struct LandStroke: Codable, Equatable, Sendable {
+    /// What a stroke drawn on a river leaves, other than land.
+    enum Material: String, Codable, Sendable {
+        case sand, lake, marsh, rapids
+    }
+
     var brush: LandBrush
     /// Where the middle of the brush went, or the points a river was set to pass, in the map page's points.
     private(set) var points: [CGPoint] = []
@@ -23,11 +28,17 @@ struct LandStroke: Codable, Equatable, Sendable {
     private(set) var river: RiverStyle?
     /// The branches of a river. Nil on those saved before there were any.
     private var branches: [RiverChannel]?
-    /// The land drawn in a river and erased again, on top of it. Nil when there's none.
+    /// What's drawn on a river, on top of it. Nil when there's nothing. (There were only islands at first.)
     private var islandStrokes: [LandStroke]?
+    /// Those of a river itself; its branches have their own.
+    private var falls: [Double]?
+    private var outflow: CGVector?
+    /// Nil for land and the eraser.
+    private(set) var material: Material?
 
-    init(brush: LandBrush, isEraser: Bool = false) {
+    init(brush: LandBrush, isEraser: Bool = false, material: Material? = nil) {
         self.brush = brush
+        self.material = material
         erases = isEraser
     }
 
@@ -37,12 +48,14 @@ struct LandStroke: Codable, Equatable, Sendable {
     }
 
     /// A river with its branches and what's drawn in it.
-    init(river: RiverChannel, branches: [RiverChannel] = [], islands: [LandStroke] = []) {
+    init(river: RiverChannel, branches: [RiverChannel] = [], paint: [LandStroke] = []) {
         self.init(brush: river.brush, isEraser: true)
         // Every point is kept, however close, as segments go by their number.
         points = river.points.map(Self.rounded)
         self.river = river.style
-        if !islands.isEmpty { islandStrokes = islands }
+        falls = river.falls
+        outflow = river.outflow
+        if !paint.isEmpty { islandStrokes = paint }
         guard !branches.isEmpty else { return }
         self.branches = branches.map { branch in
             var branch = branch
@@ -54,10 +67,10 @@ struct LandStroke: Codable, Equatable, Sendable {
     /// The river itself and then its branches; none for anything else.
     var channels: [RiverChannel] {
         guard let river else { return [] }
-        return [RiverChannel(points: points, brush: brush, style: river)] + (branches ?? [])
+        return [RiverChannel(points: points, brush: brush, style: river, falls: falls, outflow: outflow)] + (branches ?? [])
     }
 
-    var islands: [LandStroke] { islandStrokes ?? [] }
+    var paint: [LandStroke] { islandStrokes ?? [] }
 
     /// Whether it takes land away rather than adding it.
     var isEraser: Bool { erases ?? false }

@@ -7,9 +7,9 @@ struct RiverNetwork {
     let channels: [RiverChannel]
     /// Every place along each of those channels.
     let courses: [[RiverPlace]]
-    var islands: RiverIslands
+    var paint: RiverPaint
 
-    init(_ channels: [RiverChannel], islands: RiverIslands = RiverIslands()) {
+    init(_ channels: [RiverChannel], paint: RiverPaint = RiverPaint()) {
         var joined: [RiverChannel] = []
         var courses: [[RiverPlace]] = []
         for var channel in channels {
@@ -17,11 +17,11 @@ struct RiverNetwork {
                 channel.points[0] = place.point
             }
             joined.append(channel)
-            courses.append(RiverCourse.places(through: channel.points, brush: channel.brush, style: channel.style))
+            courses.append(RiverCourse.places(through: channel.points, brush: channel.brush, style: channel.style, outflow: channel.outflow))
         }
         self.channels = joined
         self.courses = courses
-        self.islands = islands
+        self.paint = paint
     }
 
     /// The nearest place to a point on any of its channels.
@@ -50,7 +50,7 @@ struct RiverNetwork {
         return CGVector(dx: (after.x - before.x) / size, dy: (after.y - before.y) / size)
     }
 
-    private static func place(at mark: Double, in course: [RiverPlace]) -> RiverPlace? {
+    static func place(at mark: Double, in course: [RiverPlace]) -> RiverPlace? {
         course.first { $0.mark >= mark } ?? course.last
     }
 }
