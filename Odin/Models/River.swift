@@ -20,6 +20,10 @@ struct RiverChannel: Codable, Equatable, Sendable {
     var style: RiverStyle
     /// Nil for the river itself.
     var origin: Origin?
+    /// How far through its points each of its waterfalls is.
+    var falls: [Double]?
+    /// The way it turns at its mouth, to run into another river. Nil when it doesn't.
+    var outflow: CGVector?
 
     var segmentCount: Int { max(points.count - 1, 0) }
 }
@@ -41,6 +45,8 @@ struct RiverStyle: Codable, Equatable, Sendable {
     var wideningSpeed = 0.0
     /// Whether it flows to the first point set for it rather than from it.
     var isReversed = false
+    /// Whether lines show the current. The river's own is for all of its branches too.
+    var hasFlowLines = false
     /// Picks this river's bends from all it could have, so they hold still while it's adjusted.
     var seed = 0
     /// What's set for single segments, by the point each starts at. Those past the end of the list
@@ -74,6 +80,7 @@ extension RiverStyle {
             widening: try saved.decodeIfPresent(Double.self, forKey: .widening) ?? 0,
             wideningSpeed: try saved.decodeIfPresent(Double.self, forKey: .wideningSpeed) ?? 0,
             isReversed: try saved.decodeIfPresent(Bool.self, forKey: .isReversed) ?? false,
+            hasFlowLines: try saved.decodeIfPresent(Bool.self, forKey: .hasFlowLines) ?? false,
             seed: try saved.decode(Int.self, forKey: .seed),
             segments: try saved.decodeIfPresent([RiverSegment].self, forKey: .segments) ?? []
         )

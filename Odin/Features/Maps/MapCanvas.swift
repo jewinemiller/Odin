@@ -33,8 +33,8 @@ private enum MapChange {
 private struct EditedRiver {
     let index: Int
     let original: LandStroke
-    /// The rest of the map's land, which it cuts through; nil until that's been worked out.
-    var surroundings: CGPath?
+    /// The rest of the map, which it cuts through; nil until that's been worked out.
+    var surroundings: MapGround?
 }
 
 /// Something of a river that can be tapped.
@@ -53,11 +53,18 @@ struct ShownRiver {
     let segment: Int?
     let point: Int?
     let isAddingBranch: Bool
-    let isEditingIslands: Bool
+    let isPainting: Bool
 
     var points: [CGPoint] { network.channels.indices.contains(channel) ? network.channels[channel].points : [] }
     /// Where the channel the controls are for really runs.
     var course: [RiverPlace] { points.count > 1 ? network.courses[channel] : [] }
+}
+
+/// The river under way while it's being drawn on: the map with it, and how far what's drawn can go.
+struct PaintedRiver {
+    let ground: MapGround
+    let reach: CGPath
+    let lake: CGPath
 }
 
 /// Holds a map's land while it's being edited: adds strokes, undoes them, sets its
@@ -81,7 +88,7 @@ final class MapCanvasController: Identifiable {
     @ObservationIgnored let map: WorldMap
     @ObservationIgnored private weak var canvas: MapCanvasView?
     /// The land after each of the latest strokes, so undoing one doesn't work out the map again.
-    @ObservationIgnored private var stages: [CGPath] = []
+    @ObservationIgnored private var stages: [MapGround] = []
     private nonisolated static let stagesKept = 30
     /// False while the land is being worked out from all of its strokes; nothing can change then.
     private var isReady = false
@@ -91,6 +98,10 @@ final class MapCanvasController: Identifiable {
     @ObservationIgnored private var ripplesAreCurrent = false
     @ObservationIgnored private var isMakingRipples = false
     @ObservationIgnored private var knownWater: (channels: [RiverChannel], water: RiverBanks.Water)?
+    /// The map's rivers apart from the one under way, once something is first set near them.
+    @ObservationIgnored private var otherRivers: [RiverNetwork]?
+    /// How near a river's end must be to a coast or another river, on screen, to be brought to it.
+    private static let snapReach: Double = 12
     @ObservationIgnored private var hasChanges = false
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
 
@@ -114,7 +125,8 @@ final class MapCanvasController: Identifiable {
         canvas.riverAt = { [weak self] in self?.riverIndex(at: $0, reach: $1) }
         canvas.onPick = { [weak self] in self?.pick($0) }
         canvas.onBranch = { [weak self] in self?.setBranch(from: $0, to: $1, isFinal: $2) }
-        canvas.onIslandStroke = { [weak self] stroke in self?.changeRiver { $0.drawIsland(stroke) } }
+        canvas.onPaint = { [weak self] stroke in self?.changeRiver { $0.paint(stroke) } }
+        canvas.onPlace = { [weak self] in self?.place($0, at: $1, brush: $2) }
         self.canvas = canvas
         canvas.page.styleRipples(ripples)
         workOutLand()
@@ -149,12 +161,12 @@ final class MapCanvasController: Identifiable {
     }
 
     @concurrent
-    private static func stages(of strokes: [LandStroke]) async -> [CGPath] {
+    private static func stages(of strokes: [LandStroke]) async -> [MapGround] {
         Landmass.stages(of: strokes, last: stagesKept)
     }
 
     private func showLand() {
-        canvas?.land = stages.last ?? CGMutablePath()
+        canvas?.ground = stages.last ?? MapGround()
         ripplesAreCurrent = false
         updateRipples()
     }
@@ -250,7 +262,7 @@ final class MapCanvasController: Identifiable {
         guard !river.isEmpty || river.hasUndone else { return }
         if editedRiver != nil { endWork() }
         clearRiver()
-        canvas?.page.showLand(canvas?.land ?? CGMutablePath())
+        canvas?.page.show(canvas?.ground ?? MapGround())
     }
 
     func deleteRiver() {
@@ -263,6 +275,7 @@ final class MapCanvasController: Identifiable {
         river = RiverDraft()
         editedRiver = nil
         canvas?.river = nil
+        otherRivers = nil
     }
 
     private func change(_ edited: EditedRiver, to stroke: LandStroke?) {
@@ -295,7 +308,7 @@ final class MapCanvasController: Identifiable {
             guard let nearest = distances.min(by: { $0.distance < $1.distance }) else { continue }
             // Land drawn over a river hides it, unless it's an island. Of rivers that cross, the latest is picked.
             guard nearest.distance < reach, nearest.distance <= found?.distance ?? reach,
-                  !land.contains(nearest.point) || RiverIslands(stroke.islands).hasLand(at: nearest.point) else { continue }
+                  !land.contains(nearest.point) || RiverPaint(stroke.paint).hasLand(at: nearest.point) else { continue }
             found = (index, nearest.distance)
         }
         return found?.index
@@ -312,7 +325,7 @@ final class MapCanvasController: Identifiable {
         Task {
             var others = strokes
             others.remove(at: index)
-            let surroundings = await Self.stages(of: others).last ?? CGMutablePath()
+            let surroundings = await Self.stages(of: others).last ?? MapGround()
             guard work == workCount else { return }
             editedRiver?.surroundings = surroundings
             endWork()
@@ -322,9 +335,43 @@ final class MapCanvasController: Identifiable {
 
     /// Follows points as they're set; `isFinal` once the finger lifts.
     private func setRiverPoints(_ points: [CGPoint], selected: Int?, isFinal: Bool) {
-        guard !isFinal else { return changeRiver { $0.move(to: points, held: selected) } }
+        let (points, outflow) = snapped(points, held: selected)
+        guard !isFinal else { return changeRiver { $0.move(to: points, held: selected, outflow: outflow) } }
         river.select(point: selected)
-        showRiver(as: river.moving(to: points, held: selected))
+        showRiver(as: river.moving(to: points, held: selected, outflow: outflow))
+    }
+
+    /// Points with an end that's being set brought to another river or a coast, if one is near
+    /// enough on screen, and the way that river flows there.
+    private func snapped(_ points: [CGPoint], held: Int?) -> ([CGPoint], outflow: CGVector?) {
+        guard let held, points != river.points, held == points.count - 1 || (held == 0 && !river.isBranch),
+              let ground = editedRiver == nil ? canvas?.ground : editedRiver?.surroundings else { return (points, nil) }
+        let reach = Self.snapReach / zoom
+        var points = points
+        if let join = join(near: points[held], reach: reach, land: ground.land) {
+            points[held] = join.point
+            return (points, join.flow)
+        }
+        if let mouth = Coastline.mouth(near: points[held], reach: reach, width: river.settings.brush.width, land: ground.land) { points[held] = mouth }
+        return (points, nil)
+    }
+
+    /// The middle of the nearest other river, if a place is within reach of its water.
+    private func join(near place: CGPoint, reach: Double, land: CGPath) -> (point: CGPoint, flow: CGVector)? {
+        let others = otherRivers ?? (strokes ?? []).enumerated()
+            .filter { $0.element.river != nil && $0.offset != editedRiver?.index }
+            .map { RiverNetwork($0.element.channels) }
+        otherRivers = others
+        let near = others.compactMap { other in other.nearest(to: place).map { (river: other, channel: $0.channel, place: $0.place) } }
+        guard let nearest = near.min(by: { $0.place.point.distance(to: place) < $1.place.point.distance(to: place) }),
+              nearest.place.point.distance(to: place) - nearest.place.brush.width / 2 < reach, !land.contains(nearest.place.point) else { return nil }
+        return (nearest.place.point, nearest.river.flow(of: nearest.channel, at: nearest.place))
+    }
+
+    /// Sets something that's placed on the river with a tap.
+    private func place(_ tool: RiverPaintTool, at place: CGPoint, brush: LandBrush) {
+        let reach = Self.snapReach / zoom
+        changeRiver { tool == .waterfall ? $0.toggleFall(at: place, reach: reach) : $0.addOxbow(at: place, brush: brush) }
     }
 
     /// Follows a branch as it's placed.
@@ -337,17 +384,17 @@ final class MapCanvasController: Identifiable {
     private func showRiver(as preview: RiverNetwork? = nil) {
         guard let canvas else { return }
         let network = preview ?? river.network
-        canvas.river = ShownRiver(network: network, channel: river.channel, segment: river.segment, point: river.point, isAddingBranch: river.isAddingBranch, isEditingIslands: river.isEditingIslands)
-        guard let first = network.channels.first, first.points.count > 1 else { return canvas.page.showLand(canvas.land) }
+        canvas.river = ShownRiver(network: network, channel: river.channel, segment: river.segment, point: river.point, isAddingBranch: river.isAddingBranch, isPainting: river.isPainting)
+        guard let first = network.channels.first, first.points.count > 1 else { return canvas.page.show(canvas.ground) }
         // Until an edited river's surroundings are worked out the map shows it as it was.
-        guard let land = editedRiver == nil ? canvas.land : editedRiver?.surroundings else { return }
-        let water = riverWater(of: network, withReach: river.isEditingIslands || !network.islands.isEmpty)
-        canvas.riverReach = water.reach
-        canvas.riverLand = RiverBanks.cut(network, through: land, water: water)
-        canvas.page.showLand(canvas.riverLand)
+        guard let ground = editedRiver == nil ? canvas.ground : editedRiver?.surroundings else { return }
+        let water = riverWater(of: network, withReach: river.isPainting || !network.paint.isEmpty)
+        let cut = RiverBanks.cut(network, through: ground, water: water)
+        if river.isPainting, let reach = water.reach { canvas.painted = PaintedRiver(ground: cut, reach: reach, lake: network.paint.lake) }
+        canvas.page.show(cut)
     }
 
-    /// The water of the river under way, kept until its course changes, as while islands are drawn.
+    /// The water of the river under way, kept until its course changes, as while it's drawn on.
     private func riverWater(of network: RiverNetwork, withReach: Bool) -> RiverBanks.Water {
         if let known = knownWater, known.channels == network.channels, known.water.reach != nil || !withReach { return known.water }
         let water = RiverBanks.water(of: network, withReach: withReach)
@@ -392,7 +439,7 @@ final class MapCanvasController: Identifiable {
 
     private func append(_ stroke: LandStroke) {
         strokes?.append(stroke)
-        stages.append(Landmass.applying(stroke, to: stages.last ?? CGMutablePath()))
+        stages.append(Landmass.applying(stroke, to: stages.last ?? MapGround()))
         if stages.count > Self.stagesKept { stages.removeFirst() }
         showLand()
         changed()
@@ -446,9 +493,9 @@ struct MapCanvas: UIViewRepresentable {
     let controller: MapCanvasController
     let mode: MapMode
     let tool: MapTool
-    /// Of the land brush and the eraser, or the ones for islands while those are being edited.
+    /// Of the land brush and the eraser, or the one for drawing on a river.
     let brush: LandBrush
-    let isErasingIslands: Bool
+    let paintTool: RiverPaintTool
     /// How much of the canvas's foot is covered by controls.
     let roomBelow: CGFloat
 
@@ -458,7 +505,7 @@ struct MapCanvas: UIViewRepresentable {
         canvas.mode = mode
         canvas.tool = tool
         canvas.brush = brush
-        canvas.isErasingIslands = isErasingIslands
+        canvas.paintTool = paintTool
         canvas.roomBelow = roomBelow
     }
 }
@@ -467,25 +514,26 @@ struct MapCanvas: UIViewRepresentable {
 /// covering the whole view; zoomed out, the whole page shows, centred on the margin.
 final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     let page: MapPageView
-    /// The finished land, which strokes under way add to or take from.
-    var land: CGPath = CGMutablePath() {
-        didSet { page.showLand(land) }
+    /// The finished map, which strokes under way add to or take from.
+    var ground = MapGround() {
+        didSet { page.show(ground) }
     }
+    var land: CGPath { ground.land }
     /// Whether the land has been worked out and can be drawn on.
     var isReady = false
     var tool = MapTool.land
     var brush = LandBrush()
-    var isErasingIslands = false
+    var paintTool = RiverPaintTool.land
     var mode = MapMode.draw {
         didSet { panGestureRecognizer.minimumNumberOfTouches = mode == .pan ? 1 : 2 }
     }
     /// Called with each finished stroke.
     var onStroke: ((LandStroke) -> Void)?
-    /// Called with each finished stroke within the river under way.
-    var onIslandStroke: ((LandStroke) -> Void)?
-    /// The land with the river under way cut through it, and how far that river's islands can go.
-    var riverLand: CGPath = CGMutablePath()
-    var riverReach: CGPath?
+    /// Called with each finished stroke drawn on the river under way.
+    var onPaint: ((LandStroke) -> Void)?
+    /// Called with what's placed on that river with a tap, where, and the brush for it.
+    var onPlace: ((RiverPaintTool, CGPoint, LandBrush) -> Void)?
+    var painted: PaintedRiver?
     /// The river under way. While one of its segments is chosen, touches pick segments and leave its
     /// points alone.
     var river: ShownRiver? {
@@ -529,8 +577,8 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private var stroke = LandStroke(brush: LandBrush())
     private var strokeOutline = Coastline.LiveOutline()
     private var strokeStart = CGPoint.zero
-    /// Whether the stroke is of an island in the river under way.
-    private var isIslandStroke = false
+    /// Whether the stroke is drawn on the river under way.
+    private var isPaintStroke = false
     /// Which of the river's points is being set or moved, and what they were before.
     private var heldWaypoint: Int?
     /// Whether it follows the finger: at once if it's new, or once an existing point is dragged.
@@ -572,9 +620,11 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         guard drawingTouch == nil || (isPencil && drawingTouch?.type != .pencil) else { return }
         if drawingTouch != nil { endStroke(keeping: false) }
         drawingTouch = touch
-        isIslandStroke = tool == .river && river?.isEditingIslands == true
-        if tool == .river, !isIslandStroke { touchRiver(at: touch.preciseLocation(in: page)) }
-        stroke = LandStroke(brush: brush, isEraser: isIslandStroke ? isErasingIslands : tool == .eraser)
+        isPaintStroke = tool == .river && river?.isPainting == true
+        if tool == .river, !isPaintStroke { touchRiver(at: touch.preciseLocation(in: page)) }
+        stroke = isPaintStroke
+            ? LandStroke(brush: brush, isEraser: paintTool == .eraser, material: paintTool.material)
+            : LandStroke(brush: brush, isEraser: tool == .eraser)
         strokeOutline = Coastline.LiveOutline()
         strokeStart = touch.location(in: window)
         setCommitted(isPencil)
@@ -685,29 +735,48 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             stroke.add(step.preciseLocation(in: page))
         }
         let outline = strokeOutline.outline(of: stroke)
-        if isIslandStroke { return showIsland(outline) }
+        if isPaintStroke { return showPaint(outline) }
         guard stroke.isEraser else { return page.showStroke(outline) }
         page.showLand(land.subtracting(outline))
     }
 
-    /// Shows a stroke within the river as it's drawn, as far as it can go.
-    private func showIsland(_ outline: CGPath) {
-        guard let riverReach else { return }
-        let island = outline.intersection(riverReach)
-        page.showLand(stroke.isEraser ? riverLand.subtracting(island) : riverLand.union(island))
+    /// Shows a stroke on the river as it's drawn, as far as it can go.
+    private func showPaint(_ outline: CGPath) {
+        guard let painted, !paintTool.isPlaced else { return }
+        let land = painted.ground.land
+        let within = outline.intersection(painted.reach.union(painted.lake))
+        switch paintTool {
+        case .land:
+            page.showLand(land.union(within))
+        case .eraser:
+            // Away from the river it fills lakes in again.
+            let filled = outline.intersection(painted.lake).subtracting(painted.reach)
+            page.showLand(land.subtracting(outline.intersection(painted.reach)).union(filled))
+        case .sand:
+            page.showLand(land.subtracting(within))
+            page.showWash(within, color: .odinSand)
+        case .lake:
+            page.showLand(land.subtracting(outline))
+        case .marsh:
+            page.showWash(outline, color: .odinReed.opacity(0.35))
+        case .rapids:
+            page.showWash(within, color: .odinFoam.opacity(0.6))
+        case .waterfall, .oxbow:
+            break
+        }
     }
 
-    private func endIslandStroke(keeping isKept: Bool) {
-        isIslandStroke = false
-        // One that never touched the river leaves nothing.
-        guard isKept, let riverReach, Coastline.outline(of: stroke).intersects(riverReach) else { return page.showLand(riverLand) }
-        onIslandStroke?(stroke)
+    private func endPaintStroke(keeping isKept: Bool) {
+        isPaintStroke = false
+        guard isKept, let place = stroke.points.first else { return page.show(painted?.ground ?? ground) }
+        guard !paintTool.isPlaced else { onPlace?(paintTool, place, brush); return }
+        onPaint?(stroke)
     }
 
     private func endStroke(keeping isKept: Bool) {
         drawingTouch = nil
         setCommitted(false)
-        if isIslandStroke { return endIslandStroke(keeping: isKept) }
+        if isPaintStroke { return endPaintStroke(keeping: isKept) }
         if let target = touchedTarget {
             touchedTarget = nil
             if isKept { onPick?(target) }
@@ -724,7 +793,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             onWaypoints?(isKept ? waypoints : waypointsBefore, isKept ? held : nil, isKept)
             return
         }
-        guard isKept else { return page.showLand(land) }
+        guard isKept else { return page.show(ground) }
         onStroke?(stroke)
     }
 
@@ -745,7 +814,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// Out of the way while drawing islands, which they'd hide.
-    private func showRiverMarks() { page.showRiver(river?.isEditingIslands == true ? nil : river, zoom: zoomScale) }
+    private func showRiverMarks() { page.showRiver(river?.isPainting == true ? nil : river, zoom: zoomScale) }
 
     override func layoutSubviews() {
         super.layoutSubviews()

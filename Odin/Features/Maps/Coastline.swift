@@ -66,6 +66,28 @@ enum Coastline {
         CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
     }
 
+    /// Just off the nearest coast to a place, where a river so wide opens cleanly into the water;
+    /// nil if there's no coast within reach.
+    static func mouth(near place: CGPoint, reach: Double, width: Double, land: CGPath) -> CGPoint? {
+        var nearest: (point: CGPoint, along: CGVector, distance: Double)?
+        var last = CGPoint.zero
+        land.applyWithBlock { element in
+            guard element.pointee.type != .closeSubpath else { return }
+            let point = element.pointee.points[0]
+            defer { last = point }
+            let distance = point.distance(to: place)
+            guard element.pointee.type == .addLineToPoint, distance < min(reach, nearest?.distance ?? .infinity) else { return }
+            nearest = (point, CGVector(dx: point.x - last.x, dy: point.y - last.y), distance)
+        }
+        guard let nearest else { return nil }
+        let size = max(hypot(nearest.along.dx, nearest.along.dy), 0.0001)
+        func off(_ distance: Double) -> CGPoint {
+            CGPoint(x: nearest.point.x - nearest.along.dy / size * distance, y: nearest.point.y + nearest.along.dx / size * distance)
+        }
+        let out = width * 0.3 + 1
+        return land.contains(off(out)) ? off(-out) : off(out)
+    }
+
     /// How far apart the points of a coast are.
     static func step(for brush: LandBrush) -> Double { min(max(brush.width * 0.03, 0.7), 1.8) }
 

@@ -14,10 +14,10 @@ enum RiverBanks {
         let right: CGPoint
     }
 
-    /// A river's water. Its pieces overlap, so fill it with the winding rule.
+    /// A river's water. Its channels overlap, so fill it with the winding rule.
     struct Water {
         let outline: CGPath
-        /// How far islands can go: the water and a little of its banks. Nil if it wasn't asked for.
+        /// How far islands and sand can go: the water and a little of its banks. Nil if it wasn't asked for.
         let reach: CGPath?
     }
 
@@ -25,10 +25,9 @@ enum RiverBanks {
         let whole = CGMutablePath()
         var reach: CGPath = CGMutablePath()
         for (channel, course) in zip(river.channels, river.courses) {
-            let outline = outline(along: course, brush: channel.brush)
-            whole.addPath(outline)
+            let water = withoutSpecks(outline(along: course, brush: channel.brush).normalized())
+            whole.addPath(water)
             guard withReach else { continue }
-            let water = outline.normalized()
             let margin = min(max(channel.brush.width * 0.15, 1), 4)
             let edge = water.copy(strokingWithWidth: margin * 2, lineCap: .round, lineJoin: .round, miterLimit: 1)
             reach = reach.union(water).union(edge)
@@ -36,13 +35,16 @@ enum RiverBanks {
         return Water(outline: whole, reach: withReach ? reach : nil)
     }
 
-    /// Some land with a river cut through it, and what's drawn in the river. Give the river's water
+    /// Some ground with a river cut through it, and what's drawn on the river. Give the river's water
     /// if it's been worked out.
-    static func cut(_ river: RiverNetwork, through land: CGPath, water: Water? = nil) -> CGPath {
-        let water = water ?? self.water(of: river, withReach: !river.islands.isEmpty)
-        let cut = land.subtracting(water.outline)
-        guard !river.islands.isEmpty, let reach = water.reach else { return cut }
-        return river.islands.applied(to: cut, within: reach)
+    static func cut(_ river: RiverNetwork, through ground: MapGround, water: Water? = nil) -> MapGround {
+        let water = water ?? self.water(of: river, withReach: !river.paint.isEmpty)
+        var cut = ground
+        cut.land = ground.land.subtracting(water.outline)
+        cut.coverScenery(with: water.outline)
+        if !river.paint.isEmpty, let reach = water.reach { river.paint.apply(to: &cut, within: reach) }
+        RiverScenery.add(river, to: &cut, through: ground.land)
+        return cut
     }
 
     private static func outline(along course: [RiverPlace], brush: LandBrush) -> CGPath {
@@ -54,6 +56,29 @@ enum RiverBanks {
             outline.addPath(Coastline.roughen(smooth(piece), brush: brush, widest: widest) { nearestBrush(to: $0, in: piece) })
         }
         return outline
+    }
+
+    /// Roughening can fold a bank over itself, which leaves specks of land in the water. This drops
+    /// shapes that small from an outline of straight lines.
+    private static func withoutSpecks(_ outline: CGPath) -> CGPath {
+        let clean = CGMutablePath()
+        var shape: [CGPoint] = []
+        outline.applyWithBlock { element in
+            switch element.pointee.type {
+            case .moveToPoint:
+                shape = [element.pointee.points[0]]
+            case .addLineToPoint:
+                shape.append(element.pointee.points[0])
+            case .closeSubpath:
+                let area = zip(shape, shape.dropFirst() + shape.prefix(1)).reduce(0) { $0 + $1.0.x * $1.1.y - $1.1.x * $1.0.y } / 2
+                guard abs(area) > 6 else { return }
+                clean.addLines(between: shape)
+                clean.closeSubpath()
+            default:
+                break
+            }
+        }
+        return clean
     }
 
     private static func section(at index: Int, of course: [RiverPlace]) -> Section {

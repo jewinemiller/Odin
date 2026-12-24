@@ -1,23 +1,26 @@
 import CoreGraphics
 
-/// Works out a map's land from its strokes, in the order they were drawn: the brush adds to the
+/// Works out a map's land and scenery from its strokes, in the order they were drawn: the brush adds to the
 /// land so far and the eraser takes away from it. The result is one outline around all of it.
 enum Landmass {
-    static func applying(_ stroke: LandStroke, to land: CGPath) -> CGPath {
+    static func applying(_ stroke: LandStroke, to ground: MapGround) -> MapGround {
         guard stroke.river == nil else {
-            return RiverBanks.cut(RiverNetwork(stroke.channels, islands: RiverIslands(stroke.islands)), through: land)
+            return RiverBanks.cut(RiverNetwork(stroke.channels, paint: RiverPaint(stroke.paint)), through: ground)
         }
         let outline = Coastline.outline(of: stroke)
-        return stroke.isEraser ? land.subtracting(outline) : land.union(outline)
+        var ground = ground
+        ground.land = stroke.isEraser ? ground.land.subtracting(outline) : ground.land.union(outline)
+        ground.coverScenery(with: outline)
+        return ground
     }
 
-    /// The land after each of the last `count` strokes, the finished map last. Empty with no strokes.
-    static func stages(of strokes: [LandStroke], last count: Int) -> [CGPath] {
-        var land: CGPath = CGMutablePath()
-        var stages: [CGPath] = []
+    /// The ground after each of the last `count` strokes, the finished map last. Empty with no strokes.
+    static func stages(of strokes: [LandStroke], last count: Int) -> [MapGround] {
+        var ground = MapGround()
+        var stages: [MapGround] = []
         for (index, stroke) in strokes.enumerated() {
-            land = applying(stroke, to: land)
-            if index >= strokes.count - count { stages.append(land) }
+            ground = applying(stroke, to: ground)
+            if index >= strokes.count - count { stages.append(ground) }
         }
         return stages
     }

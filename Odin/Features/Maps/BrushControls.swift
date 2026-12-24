@@ -6,10 +6,11 @@ struct BrushControls: View {
     let controller: MapCanvasController
     @Binding var mode: MapMode
     @Binding var tool: MapTool
-    /// The brush of the land brush and the eraser, or the one for islands while those are edited.
+    /// The brush of the land brush and the eraser, or the one for drawing on a river.
     @Binding var brush: LandBrush
-    /// Which of those two draws while islands are edited; the river stays the tool in use.
-    @Binding var isErasingIslands: Bool
+    /// What draws on a river. The river stays the tool in use, and the land brush and the eraser are
+    /// two of these.
+    @Binding var paintTool: RiverPaintTool
     /// The settings of the river tool. Those of a river's course are in `RiverControls`.
     @Binding var river: RiverSettings
     /// Whether one of the brush's sliders is being dragged.
@@ -55,12 +56,12 @@ struct BrushControls: View {
         }
     }
 
-    private var isEditingIslands: Bool { tool == .river && controller.river.isEditingIslands }
+    private var isPainting: Bool { tool == .river && controller.river.isPainting }
 
-    /// The tool that shows as the one in use.
-    private var shownTool: MapTool {
-        guard isEditingIslands else { return tool }
-        return isErasingIslands ? .eraser : .land
+    /// Which of the strip's tools shows as the one in use, if any does.
+    private func isShown(_ choice: MapTool) -> Bool {
+        guard isPainting else { return tool == choice }
+        return choice == .land && paintTool == .land || choice == .eraser && paintTool == .eraser
     }
 
     private var riverWidthTitle: String {
@@ -69,38 +70,42 @@ struct BrushControls: View {
     }
 
     private var sliders: some View {
-        HStack(spacing: shownTool == .river ? 12 : 16) {
-            if shownTool == .river {
+        let isCourse = tool == .river && !isPainting
+        return HStack(spacing: isCourse ? 12 : 16) {
+            if isCourse {
                 MapSlider(title: riverWidthTitle, value: $river.brush.width, range: RiverStyle.widths, minWidth: 90)
                 MapSlider(title: "Width Variation", value: $river.style.widthVariation, range: 0...1, minWidth: 90)
                 MapSlider(title: "Bank Roughness", value: $river.brush.roughness, range: 0...1, minWidth: 90)
             } else {
-                MapSlider(title: "Brush Size", value: $brush.width, range: isEditingIslands ? RiverIslands.brushWidths : LandBrush.widths, isFinerWhenSmall: true) { isAdjusting = $0 }
+                MapSlider(title: "Brush Size", value: $brush.width, range: isPainting ? RiverPaint.brushWidths : LandBrush.widths, isFinerWhenSmall: true) { isAdjusting = $0 }
                 MapSlider(title: "Roughness", value: $brush.roughness, range: 0...1) { isAdjusting = $0 }
             }
         }
-        .disabled(mode == .pan)
-        .opacity(mode == .pan ? 0.4 : 1)
+        .disabled(isIdle)
+        .opacity(isIdle ? 0.4 : 1)
     }
 
-    /// Picking a tool also starts drawing with it. While islands are edited the land brush and the
-    /// eraser are for those, and the river goes back to its course.
+    /// Whether the sliders make no difference to what's in use.
+    private var isIdle: Bool { mode == .pan || isPainting && paintTool == .waterfall }
+
+    /// Picking a tool also starts drawing with it. While drawing on a river the land brush and the
+    /// eraser are for that, and the river goes back to its course.
     private func pick(_ choice: MapTool) {
         mode = .draw
-        guard isEditingIslands else { return tool = choice }
-        isErasingIslands = choice == .eraser
-        if choice == .river { controller.changeRiver { $0.setEditingIslands(false) } }
+        guard isPainting else { return tool = choice }
+        paintTool = choice == .eraser ? .eraser : .land
+        if choice == .river { controller.changeRiver { $0.setPainting(false) } }
     }
 
     private func toolButton(_ choice: MapTool) -> some View {
         Button {
             pick(choice)
         } label: {
-            MapToolIcon(tool: choice, isSelected: shownTool == choice)
+            MapToolIcon(tool: choice, isSelected: isShown(choice))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(choice.rawValue)
-        .accessibilityAddTraits(shownTool == choice ? .isSelected : [])
+        .accessibilityAddTraits(isShown(choice) ? .isSelected : [])
     }
 }
 
@@ -137,22 +142,25 @@ struct MapSlider: View {
     }
 }
 
-/// A tool as a small tile of map, ringed when it's the one in use.
+extension View {
+    /// Makes a small tile of map for a tool, ringed when it's the one in use.
+    func mapToolTile(_ background: Color, isSelected: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return frame(width: 40, height: 40)
+            .background(background)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(isSelected ? Color.odinForest : Color.odinInkGhost, lineWidth: isSelected ? 2.5 : 1) }
+            .contentShape(.rect)
+    }
+}
+
+/// A tool as a small tile of map.
 private struct MapToolIcon: View {
     let tool: MapTool
     let isSelected: Bool
 
-    private static let shape = RoundedRectangle(cornerRadius: 8)
-
     var body: some View {
-        picture
-            .frame(width: 40, height: 40)
-            .background(tool == .land ? Color.odinOcean : Color.odinLand)
-            .clipShape(Self.shape)
-            .overlay {
-                Self.shape.strokeBorder(isSelected ? Color.odinForest : Color.odinInkGhost, lineWidth: isSelected ? 2.5 : 1)
-            }
-            .contentShape(.rect)
+        picture.mapToolTile(tool == .land ? .odinOcean : .odinLand, isSelected: isSelected)
     }
 
     @ViewBuilder

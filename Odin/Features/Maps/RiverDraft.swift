@@ -49,26 +49,26 @@ struct RiverDraft {
     private(set) var point: Int?
     /// Whether the next touch places a branch.
     private(set) var isAddingBranch = false
-    /// Whether touches draw land in the river, or erase it, rather than change its course.
-    private(set) var isEditingIslands = false
+    /// Whether touches draw on the river rather than change its course.
+    private(set) var isPainting = false
     /// How a new river will be drawn, before it has any points.
     private var newRiver = RiverSettings.saved
     /// When a setting last changed, to tell one drag of a slider from the next.
     private var settingsChanged = Date.distantPast
-    /// The river before that drag, which its islands are carried along from, so they don't drift.
+    /// The river before that drag, which what's drawn on it is carried along from, so it doesn't drift.
     private var beforeSettings = RiverNetwork([])
 
     init() { isNew = true }
 
     init(changing stroke: LandStroke) {
         isNew = false
-        network = RiverNetwork(stroke.channels, islands: RiverIslands(stroke.islands))
+        network = RiverNetwork(stroke.channels, paint: RiverPaint(stroke.paint))
         steps = [Step(network: network)]
     }
 
     var stroke: LandStroke? {
         guard let river = network.channels.first, isRiver else { return nil }
-        return LandStroke(river: river, branches: Array(network.channels.dropFirst()), islands: network.islands.strokes)
+        return LandStroke(river: river, branches: Array(network.channels.dropFirst()), paint: network.paint.strokes)
     }
 
     var isEmpty: Bool { steps.isEmpty }
@@ -105,7 +105,7 @@ struct RiverDraft {
         select(segment: segment)
         point = nil
         isAddingBranch = false
-        isEditingIslands = isEditingIslands && isRiver
+        isPainting = isPainting && isRiver
     }
 
     private mutating func add(_ changed: RiverNetwork) {
@@ -139,35 +139,93 @@ struct RiverDraft {
         if isAddingBranch { point = nil }
     }
 
-    // MARK: Islands
+    // MARK: Drawing on it
 
-    mutating func setEditingIslands(_ isOn: Bool) {
-        isEditingIslands = isOn && isRiver
-        guard isEditingIslands else { return }
+    mutating func setPainting(_ isOn: Bool) {
+        isPainting = isOn && isRiver
+        guard isPainting else { return }
         select(segment: nil)
         point = nil
         isAddingBranch = false
     }
 
-    /// Adds a stroke of the land brush or the eraser within the river.
-    mutating func drawIsland(_ stroke: LandStroke) {
+    /// Adds a stroke drawn on the river. The eraser takes away waterfalls too.
+    mutating func paint(_ stroke: LandStroke) {
         var changed = network
-        changed.islands.draw(stroke)
+        if stroke.isEraser, network.channels.contains(where: { $0.falls != nil }) {
+            let outline = Coastline.outline(of: stroke)
+            changed = withFalls { !outline.contains($0) }
+        }
+        changed.paint.draw(stroke)
         add(changed)
     }
 
-    /// The river with its channels changed, and its islands carried along with them.
+    /// Sets a waterfall across the river, or takes away one that's within reach.
+    mutating func toggleFall(at point: CGPoint, reach: Double) {
+        guard let (channel, place) = network.nearest(to: point) else { return }
+        let marks = network.channels[channel].falls ?? []
+        let others = marks.filter { (RiverNetwork.place(at: $0, in: network.courses[channel])?.point.distance(to: place.point) ?? 0) > reach }
+        var channels = network.channels
+        let left = others.count < marks.count ? others : marks + [place.mark]
+        channels[channel].falls = left.isEmpty ? nil : left
+        add(RiverNetwork(channels, paint: network.paint))
+    }
+
+    /// The river with only those waterfalls whose places pass.
+    private func withFalls(_ isKept: (CGPoint) -> Bool) -> RiverNetwork {
+        var channels = network.channels
+        for index in channels.indices {
+            let left = (channels[index].falls ?? []).filter { mark in
+                RiverNetwork.place(at: mark, in: network.courses[index]).map { isKept($0.point) } ?? false
+            }
+            channels[index].falls = left.isEmpty ? nil : left
+        }
+        return RiverNetwork(channels, paint: network.paint)
+    }
+
+    /// Adds an oxbow lake where the map is tapped.
+    mutating func addOxbow(at point: CGPoint, brush: LandBrush) {
+        guard let stroke = RiverShapes.oxbow(at: point, by: network, brush: brush) else { return }
+        paint(stroke)
+    }
+
+    // MARK: Its source and flow
+
+    mutating func addSource(isSpring: Bool) {
+        guard let stroke = RiverShapes.source(of: network, isSpring: isSpring) else { return }
+        paint(stroke)
+    }
+
+    mutating func addHeadwaters() {
+        let streams = RiverShapes.headwaters(of: network)
+        guard !streams.isEmpty else { return }
+        add(RiverNetwork(network.channels + streams, paint: network.paint))
+        select(channel: 0)
+    }
+
+    var hasFlowLines: Bool { network.channels.first?.style.hasFlowLines ?? newRiver.style.hasFlowLines }
+
+    mutating func toggleFlowLines() {
+        newRiver.style.hasFlowLines.toggle()
+        guard !network.channels.isEmpty else { return RiverSettings.saved = newRiver }
+        var channels = network.channels
+        channels[0].style.hasFlowLines.toggle()
+        add(RiverNetwork(channels, paint: network.paint))
+    }
+
+    /// The river with its channels changed, and what's drawn on it carried along with them.
     private func reshaped(_ channels: [RiverChannel], from old: RiverNetwork? = nil, isRenumbered: Bool = false) -> RiverNetwork {
         let old = old ?? network
         var changed = RiverNetwork(channels)
-        if !old.islands.isEmpty { changed.islands = old.islands.carried(from: old, to: changed, isRenumbered: isRenumbered) }
+        if !old.paint.isEmpty { changed.paint = old.paint.carried(from: old, to: changed, isRenumbered: isRenumbered) }
         return changed
     }
 
     // MARK: Points
 
-    /// The river with the channel's points changed; the one set or moved is `held`.
-    func moving(to points: [CGPoint], held: Int?) -> RiverNetwork {
+    /// The river with the channel's points changed; the one set or moved is `held`. If that's its
+    /// mouth, `outflow` is the way it turns there, to run into another river.
+    func moving(to points: [CGPoint], held: Int?, outflow: CGVector? = nil) -> RiverNetwork {
         guard points != self.points else { return network }
         var channels = network.channels
         if channels.isEmpty {
@@ -178,6 +236,7 @@ struct RiverDraft {
         let isNewPoint = points.count > self.points.count
         if isNewPoint, let held, held > 0, held < points.count - 1 { channels[channel].style.splitSegment(held - 1) }
         channels[channel].points = points
+        if held == (channels[channel].style.isReversed ? 0 : points.count - 1) { channels[channel].outflow = outflow }
         // A branch's first point slides along the channel it leaves.
         if held == 0, let origin = channels[channel].origin,
            let place = RiverNetwork.nearest(to: points[0], in: network.courses[origin.channel]) {
@@ -187,9 +246,9 @@ struct RiverDraft {
         return reshaped(rejoined(channels), isRenumbered: held != points.count - 1)
     }
 
-    mutating func move(to points: [CGPoint], held: Int?) {
+    mutating func move(to points: [CGPoint], held: Int?, outflow: CGVector? = nil) {
         // A point only tapped is selected, with nothing to undo.
-        if points != self.points { add(moving(to: points, held: held)) }
+        if points != self.points { add(moving(to: points, held: held, outflow: outflow)) }
         point = held
     }
 
@@ -199,15 +258,21 @@ struct RiverDraft {
         guard canRemovePoint, let point else { return }
         var channels = network.channels
         channels[channel].style.removePoint(point, of: points.count)
+        if point == (channels[channel].style.isReversed ? 0 : points.count - 1) { channels[channel].outflow = nil }
         channels[channel].points.remove(at: point)
         add(reshaped(rejoined(channels), isRenumbered: point != points.count - 1))
         self.point = nil
     }
 
-    /// Has the branches of the channel leave it where they did, now that its points are numbered anew.
+    /// Has the channel's branches and waterfalls stay where they were on it, now that its points are
+    /// numbered anew.
     private func rejoined(_ channels: [RiverChannel]) -> [RiverChannel] {
-        guard channels.contains(where: { $0.origin?.channel == channel }) else { return channels }
+        guard channels[channel].falls != nil || channels.contains(where: { $0.origin?.channel == channel }) else { return channels }
         let course = RiverNetwork(channels).courses[channel]
+        var channels = channels
+        channels[channel].falls = channels[channel].falls?.compactMap { mark in
+            RiverNetwork.place(at: mark, in: network.courses[channel]).flatMap { RiverNetwork.nearest(to: $0.point, in: course)?.mark }
+        }
         return channels.map { branch in
             guard branch.origin?.channel == channel, let place = RiverNetwork.nearest(to: branch.points[0], in: course) else { return branch }
             var branch = branch
@@ -240,7 +305,7 @@ struct RiverDraft {
             ),
             origin: .init(channel: parent, mark: place.mark)
         )
-        return RiverNetwork(network.channels + [branch], islands: network.islands)
+        return RiverNetwork(network.channels + [branch], paint: network.paint)
     }
 
     /// Off to either side in turn: upstream, as tributaries join, or near the mouth downstream, as a
@@ -281,10 +346,11 @@ struct RiverDraft {
             kept.append(branch)
         }
         // What was drawn in the branches goes with them.
-        let islands = network.islands.strokes.filter { stroke in
-            network.nearest(to: stroke.points[stroke.points.count / 2]).map { places[$0.channel] != nil } ?? false
+        let strokes = network.paint.strokes.filter { stroke in
+            stroke.material == .lake || stroke.material == .marsh
+                || network.nearest(to: stroke.points[stroke.points.count / 2]).map { places[$0.channel] != nil } ?? false
         }
-        add(RiverNetwork(kept, islands: islands.count == network.islands.strokes.count ? network.islands : RiverIslands(islands)))
+        add(RiverNetwork(kept, paint: strokes.count == network.paint.strokes.count ? network.paint : RiverPaint(strokes)))
         select(channel: parent)
     }
 
@@ -340,6 +406,8 @@ struct RiverDraft {
     private func changeAll(of channel: inout RiverChannel, from old: RiverSettings, to new: RiverSettings) {
         let own = channel.style
         let last = own.lastSegment(of: channel.segmentCount)
+        // The other end is its mouth now.
+        if new.style.isReversed != own.isReversed { channel.outflow = nil }
         channel.brush = new.brush
         channel.style = new.style
         channel.style.widening = own.widening
@@ -375,12 +443,6 @@ struct RiverDraft {
         changed.style.changeSegment(segment) { $0 = RiverSegment() }
         set(changed)
         settingsChanged = .distantPast
-    }
-
-    /// Whether it makes any difference which way the channel flows.
-    var hasDirection: Bool {
-        guard let current else { return false }
-        return (0..<current.segmentCount).contains { current.style.widening(ofSegment: $0, of: current.segmentCount) > 0 }
     }
 
     private static func newSeed() -> Int { Int.random(in: 0..<1_000_000) }
