@@ -81,7 +81,7 @@ final class MapPageView: UIView {
     private let tethers = CAShapeLayer()
     private let courseDots = CAShapeLayer()
     private let selectedDot = CAShapeLayer()
-    /// Down the middle of the river's selected segment.
+    /// Down the middle of the river's selected segment, or round its selected island.
     private let segmentLine = CAShapeLayer()
 
     /// Shows as many ripple lines as the style has, broken up by its gaps. Lines at another spread
@@ -184,7 +184,7 @@ final class MapPageView: UIView {
 
     /// Marks where a river under way and all of its branches run, and the points set for them, the
     /// same size on screen at any zoom. Each point is tied to where the river passes it. The channel
-    /// being changed stands out, with its selected segment and point. Clears the marks when there's
+    /// being changed stands out, with its selected segment, point or island, which has handles. Clears the marks when there's
     /// no river.
     func showRiver(_ river: ShownRiver?, zoom: CGFloat) {
         let others = CGMutablePath()
@@ -222,6 +222,15 @@ final class MapPageView: UIView {
                 let isSelected = index == river.point
                 addDot(at: point, radius: isSelected ? 8 : 6, to: isSelected ? selected : dots)
             }
+            if let island = river.selectedIsland {
+                segment.addLines(between: island.rim)
+                segment.closeSubpath()
+                for grip in [IslandGrip.length, .width] {
+                    let handle = island.handle(grip, zoom: zoom)
+                    segment.addLines(between: [island.edge(grip), handle])
+                    selected.addRect(CGRect(x: handle.x - 6 / zoom, y: handle.y - 6 / zoom, width: 12 / zoom, height: 12 / zoom))
+                }
+            }
         }
         withoutAnimation {
             for (line, path) in [(otherCourses, others), (courseLine, course)] {
@@ -230,7 +239,7 @@ final class MapPageView: UIView {
                 line.lineDashPattern = [NSNumber(value: 4 / zoom), NSNumber(value: 4 / zoom)]
             }
             segmentLine.path = segment
-            segmentLine.lineWidth = 3 / zoom
+            segmentLine.lineWidth = (river?.island == nil ? 3 : 1.5) / zoom
             for (marks, path, width) in [(otherTethers, othersTies, 1), (tethers, ties, 1), (otherDots, othersDots, 1.5), (courseDots, dots, 1.5), (selectedDot, selected, 2.5)] {
                 marks.path = path
                 marks.lineWidth = width / zoom

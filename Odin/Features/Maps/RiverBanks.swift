@@ -14,8 +14,21 @@ enum RiverBanks {
         let right: CGPoint
     }
 
-    /// The outline of a river's water. Its pieces overlap, so fill it with the winding rule.
-    static func outline(of river: RiverNetwork) -> CGPath {
+    /// Some land with a river cut through it, and the river's islands.
+    static func cut(_ river: RiverNetwork, through land: CGPath) -> CGPath {
+        let cut = land.subtracting(outline(of: river))
+        let islands = CGMutablePath()
+        for island in river.islands.joined() {
+            guard let island else { continue }
+            // Its ends come to nothing, which has no outline.
+            let places = island.places.filter { $0.brush.width > 0.3 }
+            islands.addPath(outline(along: places, brush: LandBrush(width: island.island.width, roughness: 0)))
+        }
+        return islands.isEmpty ? cut : cut.union(islands)
+    }
+
+    /// The outline of a river's water, islands and all. Its pieces overlap, so fill it with the winding rule.
+    private static func outline(of river: RiverNetwork) -> CGPath {
         let outline = CGMutablePath()
         for (channel, course) in zip(river.channels, river.courses) {
             outline.addPath(self.outline(along: course, brush: channel.brush))

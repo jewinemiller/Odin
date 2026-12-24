@@ -7,19 +7,26 @@ struct RiverNetwork {
     let channels: [RiverChannel]
     /// Every place along each of those channels.
     let courses: [[RiverPlace]]
+    /// Where each channel's islands lie, in the order it has them; nil for any that don't fit.
+    let islands: [[PlacedIsland?]]
 
     init(_ channels: [RiverChannel]) {
         var joined: [RiverChannel] = []
         var courses: [[RiverPlace]] = []
+        var islands: [[PlacedIsland?]] = []
         for var channel in channels {
             if let origin = channel.origin, courses.indices.contains(origin.channel), let place = Self.place(at: origin.mark, in: courses[origin.channel]) {
                 channel.points[0] = place.point
             }
             joined.append(channel)
-            courses.append(RiverCourse.places(through: channel.points, brush: channel.brush, style: channel.style))
+            let course = RiverCourse.places(through: channel.points, brush: channel.brush, style: channel.style)
+            let placed = channel.islands.map { PlacedIsland($0, in: course, isReversed: channel.style.isReversed) }
+            islands.append(placed)
+            courses.append(placed.compactMap(\.self).parting(course))
         }
         self.channels = joined
         self.courses = courses
+        self.islands = islands
     }
 
     /// The nearest place to a point on any of its channels.
@@ -27,6 +34,15 @@ struct RiverNetwork {
         courses.enumerated()
             .compactMap { channel, course in Self.nearest(to: point, in: course).map { (channel, $0) } }
             .min { $0.1.point.distance(to: point) < $1.1.point.distance(to: point) }
+    }
+
+    /// The nearest island within reach of a point, on any of its channels.
+    func island(near point: CGPoint, reach: Double) -> (channel: Int, index: Int)? {
+        let near = islands.enumerated().flatMap { channel, placed in
+            placed.enumerated().compactMap { index, island in island.map { (channel: channel, index: index, distance: $0.distance(to: point)) } }
+        }
+        guard let nearest = near.min(by: { $0.distance < $1.distance }), nearest.distance <= reach else { return nil }
+        return (nearest.channel, nearest.index)
     }
 
     static func nearest(to point: CGPoint, in course: [RiverPlace]) -> RiverPlace? {
@@ -48,7 +64,7 @@ struct RiverNetwork {
         return CGVector(dx: (after.x - before.x) / size, dy: (after.y - before.y) / size)
     }
 
-    private static func place(at mark: Double, in course: [RiverPlace]) -> RiverPlace? {
+    static func place(at mark: Double, in course: [RiverPlace]) -> RiverPlace? {
         course.first { $0.mark >= mark } ?? course.last
     }
 }

@@ -20,8 +20,38 @@ struct RiverChannel: Codable, Equatable, Sendable {
     var style: RiverStyle
     /// Nil for the river itself.
     var origin: Origin?
+    var islands: [RiverIsland] = []
 
     var segmentCount: Int { max(points.count - 1, 0) }
+}
+
+extension RiverChannel {
+    /// Reads a branch saved by any version of the app.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            points: try saved.decode([CGPoint].self, forKey: .points),
+            brush: try saved.decode(LandBrush.self, forKey: .brush),
+            style: try saved.decode(RiverStyle.self, forKey: .style),
+            origin: try saved.decodeIfPresent(Origin.self, forKey: .origin),
+            islands: try saved.decodeIfPresent([RiverIsland].self, forKey: .islands) ?? []
+        )
+    }
+}
+
+/// An island in a river, which parts around it. The river widens there if it has to.
+struct RiverIsland: Codable, Equatable, Sendable {
+    static let lengths: ClosedRange<Double> = 8...400
+    static let widths: ClosedRange<Double> = 3...160
+
+    /// How far through its channel's points its middle is (see `RiverStop`), so it stays in the
+    /// river however that is reshaped.
+    var mark: Double
+    /// From -1, close by one bank, to 1, close by the other.
+    var side = 0.0
+    /// In the map page's points.
+    var length: Double
+    var width: Double
 }
 
 /// How a river, or a branch of one, finds its way between the points set for it.
