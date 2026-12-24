@@ -52,11 +52,19 @@ struct ShownRiver {
     let channel: Int
     let segment: Int?
     let point: Int?
-    let isAddingBranch: Bool
+    let island: Int?
+    let adding: RiverAddition?
 
     var points: [CGPoint] { network.channels.indices.contains(channel) ? network.channels[channel].points : [] }
     /// Where the channel the controls are for really runs.
     var course: [RiverPlace] { points.count > 1 ? network.courses[channel] : [] }
+    var selectedIsland: PlacedIsland? { island.flatMap { placedIsland($0) } }
+
+    /// One of that channel's islands.
+    func placedIsland(_ index: Int) -> PlacedIsland? {
+        guard network.islands.indices.contains(channel), network.islands[channel].indices.contains(index) else { return nil }
+        return network.islands[channel][index]
+    }
 }
 
 /// Holds a map's land while it's being edited: adds strokes, undoes them, sets its
@@ -112,6 +120,8 @@ final class MapCanvasController: Identifiable {
         canvas.riverAt = { [weak self] in self?.riverIndex(at: $0, reach: $1) }
         canvas.onPick = { [weak self] in self?.pick($0) }
         canvas.onBranch = { [weak self] in self?.setBranch(from: $0, to: $1, isFinal: $2) }
+        canvas.onPlaceIsland = { [weak self] in self?.placeIsland(at: $0, isFinal: $1) }
+        canvas.onIsland = { [weak self] in self?.setIsland($0, to: $1, isFinal: $2) }
         self.canvas = canvas
         canvas.page.styleRipples(ripples)
         workOutLand()
@@ -288,10 +298,12 @@ final class MapCanvasController: Identifiable {
         guard let strokes, let land = canvas?.land else { return nil }
         var found: (index: Int, distance: CGFloat)?
         for (index, stroke) in strokes.enumerated() where stroke.river != nil {
-            let distances = RiverNetwork(stroke.channels).courses.joined().map { (point: $0.point, distance: max($0.point.distance(to: place) - $0.brush.width / 2, 0)) }
+            let river = RiverNetwork(stroke.channels)
+            let distances = river.courses.joined().map { (point: $0.point, distance: max($0.point.distance(to: place) - $0.brush.width / 2, 0)) }
             guard let nearest = distances.min(by: { $0.distance < $1.distance }) else { continue }
-            // Land drawn over a river hides it. Of rivers that cross, the latest is picked.
-            guard nearest.distance < reach, nearest.distance <= found?.distance ?? reach, !land.contains(nearest.point) else { continue }
+            // Land drawn over a river hides it, unless it's an island. Of rivers that cross, the latest is picked.
+            guard nearest.distance < reach, nearest.distance <= found?.distance ?? reach,
+                  !land.contains(nearest.point) || river.island(near: nearest.point, reach: 1) != nil else { continue }
             found = (index, nearest.distance)
         }
         return found?.index
@@ -329,15 +341,27 @@ final class MapCanvasController: Identifiable {
         showRiver(as: river.branching(from: start, to: end))
     }
 
+    /// Follows an island as it's placed.
+    private func placeIsland(at place: CGPoint, isFinal: Bool) {
+        guard !isFinal else { return changeRiver { $0.addIsland(at: place) } }
+        showRiver(as: river.placingIsland(at: place)?.network)
+    }
+
+    /// Follows an island as it's moved or resized.
+    private func setIsland(_ index: Int, to island: RiverIsland, isFinal: Bool) {
+        guard !isFinal else { return changeRiver { $0.change(island: index, to: island) } }
+        showRiver(as: river.changing(island: index, to: island))
+    }
+
     /// Shows the river as it is, or as it would be with a change under way.
     private func showRiver(as preview: RiverNetwork? = nil) {
         guard let canvas else { return }
         let network = preview ?? river.network
-        canvas.river = ShownRiver(network: network, channel: river.channel, segment: river.segment, point: river.point, isAddingBranch: river.isAddingBranch)
+        canvas.river = ShownRiver(network: network, channel: river.channel, segment: river.segment, point: river.point, island: river.island, adding: river.adding)
         guard let first = network.channels.first, first.points.count > 1 else { return canvas.page.showLand(canvas.land) }
         // Until an edited river's surroundings are worked out the map shows it as it was.
         guard let land = editedRiver == nil ? canvas.land : editedRiver?.surroundings else { return }
-        canvas.page.showLand(land.subtracting(RiverBanks.outline(of: network)))
+        canvas.page.showLand(RiverBanks.cut(network, through: land))
     }
 
     // MARK: Changes
@@ -479,6 +503,10 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     /// Called as a branch is placed, with where it starts, where it ends once that's known, and
     /// whether that's done.
     var onBranch: ((CGPoint, CGPoint?, Bool) -> Void)?
+    /// Called as an island is placed, with where, and whether that's done.
+    var onPlaceIsland: ((CGPoint, Bool) -> Void)?
+    /// Called as one of the channel's islands is moved, resized or tapped, and whether that's done.
+    var onIsland: ((Int, RiverIsland, Bool) -> Void)?
     /// Called with the river's points as one is set, moved or tapped, which one, and whether that's done.
     var onWaypoints: (([CGPoint], Int?, Bool) -> Void)?
     /// How much of the view's foot is covered; the page can be scrolled clear of it.
@@ -494,6 +522,10 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private static let waypointReach: CGFloat = 24
     /// How far a point must be dragged, on screen, to move rather than only be selected.
     private static let dragDistance: CGFloat = 6
+    /// How near a point it must be, on screen, to pick that up rather than the island it's on.
+    private static let pointOnIslandReach: CGFloat = 12
+    /// How near it must be to an island, on screen, to pick that up.
+    private static let islandReach: CGFloat = 6
     /// How near it must be to a river, on screen, to pick that up.
     private static let riverReach: CGFloat = 14
 
@@ -514,6 +546,10 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private var touchedTarget: RiverTarget?
     /// The branch being placed.
     private var placedBranch: (start: CGPoint, end: CGPoint?)?
+    /// Where the island being placed is.
+    private var placedIsland: CGPoint?
+    /// The island being moved or resized, as it was, and as it is once it's dragged.
+    private var heldIsland: HeldIsland?
     /// Whether the stroke is certain, so panning and zooming are held off until it ends.
     private var isCommitted = false
 
@@ -538,6 +574,14 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     }
 
     // MARK: Drawing
+
+    private struct HeldIsland {
+        let index: Int
+        let grip: IslandGrip
+        let original: PlacedIsland
+        let start: CGPoint
+        var changed: RiverIsland?
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard isReady, mode == .draw, let touch = touches.first(where: { $0.type == .pencil }) ?? touches.first else { return }
@@ -576,7 +620,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// Finds what a touch with the river tool is on: with no river under way, a finished one to
-    /// change; otherwise one of the channel's points, or the channel between them, which sets a new
+    /// change; otherwise an island, one of the channel's points, or the channel between them, which sets a new
     /// point there, or another channel, to change that instead. Anywhere else sets a point at its end.
     private func touchRiver(at place: CGPoint) {
         guard let river, !waypoints.isEmpty else {
@@ -585,7 +629,11 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             return
         }
         let nearest = river.network.nearest(to: place)
-        if river.isAddingBranch {
+        if river.adding == .island {
+            placedIsland = place
+            return
+        }
+        if river.adding == .branch {
             // Away from the river, the touch is where the branch ends.
             let isOnRiver = nearest.map { ($0.place.point.distance(to: place) - $0.place.brush.width / 2) * zoomScale < Self.waypointReach } ?? false
             placedBranch = (place, isOnRiver ? nil : place)
@@ -596,6 +644,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             return
         }
         func distance(_ point: CGPoint) -> CGFloat { point.distance(to: place) * zoomScale }
+        if holdIsland(at: place) { return }
         let held = waypoints.indices.min { distance(waypoints[$0]) < distance(waypoints[$1]) }
         if let held, distance(waypoints[held]) < Self.waypointReach {
             return hold(held)
@@ -610,6 +659,26 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             return
         }
         holdNewPoint(at: place, index: onChannel ?? waypoints.count)
+    }
+
+    /// Picks up a handle of the selected island, or an island. Returns whether there was one, and no
+    /// point of the river nearer.
+    private func holdIsland(at place: CGPoint) -> Bool {
+        guard let river else { return false }
+        func distance(_ point: CGPoint) -> CGFloat { point.distance(to: place) * zoomScale }
+        let toPoint = river.network.channels.flatMap(\.points).map(distance).min() ?? .infinity
+        if let index = river.island, let island = river.selectedIsland {
+            let handles = [IslandGrip.length, .width].map { (grip: $0, distance: distance(island.handle($0, zoom: zoomScale))) }
+            if let nearest = handles.min(by: { $0.distance < $1.distance }), nearest.distance < min(Self.waypointReach, toPoint) {
+                heldIsland = HeldIsland(index: index, grip: nearest.grip, original: island, start: place)
+                return true
+            }
+        }
+        guard toPoint > Self.pointOnIslandReach, let found = river.network.island(near: place, reach: Self.islandReach / zoomScale),
+              let island = river.network.islands[found.channel][found.index] else { return false }
+        if found.channel != river.channel { onPick?(.channel(found.channel)) }
+        heldIsland = HeldIsland(index: found.index, grip: .body, original: island, start: place)
+        return true
     }
 
     /// A point within reach on one of the river's other channels. Where a branch starts is left out,
@@ -647,6 +716,20 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             onBranch?(branch.start, touch.preciseLocation(in: page), false)
             return
         }
+        if placedIsland != nil {
+            let place = touch.preciseLocation(in: page)
+            placedIsland = place
+            onPlaceIsland?(place, false)
+            return
+        }
+        if let held = heldIsland {
+            guard isDragged || held.changed != nil else { return }
+            let place = touch.preciseLocation(in: page)
+            let changed = held.original.dragged(held.grip, by: CGVector(dx: place.x - held.start.x, dy: place.y - held.start.y))
+            heldIsland?.changed = changed
+            onIsland?(held.index, changed, false)
+            return
+        }
         if let heldWaypoint {
             if isDragged { isMovingWaypoint = true }
             guard isMovingWaypoint else { return }
@@ -674,6 +757,18 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             placedBranch = nil
             guard isKept else { return onWaypoints?(waypoints, nil, false) ?? () }
             onBranch?(branch.start, branch.end, true)
+            return
+        }
+        if let place = placedIsland {
+            placedIsland = nil
+            guard isKept else { return onWaypoints?(waypoints, nil, false) ?? () }
+            onPlaceIsland?(place, true)
+            return
+        }
+        if let held = heldIsland {
+            heldIsland = nil
+            let island = isKept ? held.changed : nil
+            onIsland?(held.index, island ?? held.original.island, isKept)
             return
         }
         if let held = heldWaypoint {

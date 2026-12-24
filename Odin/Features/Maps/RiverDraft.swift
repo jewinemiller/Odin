@@ -25,8 +25,14 @@ struct RiverSettings: Codable, Equatable {
     }
 }
 
+/// Something placed on a river with one touch.
+enum RiverAddition {
+    case branch
+    case island
+}
+
 /// A river being set, new or picked up from the map: its channels after each change made to it, and
-/// which channel, segment and point the controls are for. It joins the map's land as one stroke when
+/// which channel, segment, point and island the controls are for. It joins the map's land as one stroke when
 /// it's finished.
 struct RiverDraft {
     private struct Step {
@@ -47,8 +53,10 @@ struct RiverDraft {
     private(set) var segment: Int?
     /// Which of the channel's points was last set, moved or tapped.
     private(set) var point: Int?
-    /// Whether the next touch places a branch.
-    private(set) var isAddingBranch = false
+    /// Which of the channel's islands is selected, in place of any point.
+    private(set) var island: Int?
+    /// What the next touch places, if anything.
+    private(set) var adding: RiverAddition?
     /// How a new river will be drawn, before it has any points.
     private var newRiver = RiverSettings.saved
     /// When a setting last changed, to tell one drag of a slider from the next.
@@ -100,7 +108,8 @@ struct RiverDraft {
         if channel >= network.channels.count { channel = 0 }
         select(segment: segment)
         point = nil
-        isAddingBranch = false
+        island = nil
+        adding = nil
     }
 
     private mutating func add(_ changed: RiverNetwork) {
@@ -115,7 +124,9 @@ struct RiverDraft {
     mutating func select(segment index: Int?) {
         segment = index.flatMap { $0 < points.count - 1 ? $0 : nil }
         settingsChanged = .distantPast
-        if segment != nil { point = nil }
+        guard segment != nil else { return }
+        point = nil
+        island = nil
     }
 
     /// Starts on the segment by the selected point, or else the last.
@@ -124,14 +135,21 @@ struct RiverDraft {
     mutating func select(channel index: Int, segment: Int? = nil) {
         channel = index
         point = nil
+        island = nil
         select(segment: segment)
     }
 
-    mutating func select(point index: Int?) { point = index }
+    mutating func select(point index: Int?) {
+        point = index
+        if index != nil { island = nil }
+    }
 
-    mutating func setAddingBranch(_ isAdding: Bool) {
-        isAddingBranch = isAdding && isRiver
-        if isAddingBranch { point = nil }
+    /// Has the next touch place something, or not after all if it was going to.
+    mutating func toggleAdding(_ addition: RiverAddition) {
+        adding = isRiver && adding != addition ? addition : nil
+        guard adding != nil else { return }
+        point = nil
+        island = nil
     }
 
     // MARK: Points
@@ -159,7 +177,7 @@ struct RiverDraft {
     mutating func move(to points: [CGPoint], held: Int?) {
         // A point only tapped is selected, with nothing to undo.
         if points != self.points { add(moving(to: points, held: held)) }
-        point = held
+        select(point: held)
     }
 
     var canRemovePoint: Bool { point != nil && points.count > 2 && !(isBranch && point == 0) }
@@ -173,10 +191,17 @@ struct RiverDraft {
         self.point = nil
     }
 
-    /// Has the branches of the channel leave it where they did, now that its points are numbered anew.
+    /// Has the channel's branches and islands stay where they were on it, now that its points are
+    /// numbered anew.
     private func rejoined(_ channels: [RiverChannel]) -> [RiverChannel] {
-        guard channels.contains(where: { $0.origin?.channel == channel }) else { return channels }
+        guard !channels[channel].islands.isEmpty || channels.contains(where: { $0.origin?.channel == channel }) else { return channels }
         let course = RiverNetwork(channels).courses[channel]
+        var channels = channels
+        for (index, island) in channels[channel].islands.enumerated() {
+            guard let old = RiverNetwork.place(at: island.mark, in: network.courses[channel]),
+                  let place = RiverNetwork.nearest(to: old.point, in: course) else { continue }
+            channels[channel].islands[index].mark = place.mark
+        }
         return channels.map { branch in
             guard branch.origin?.channel == channel, let place = RiverNetwork.nearest(to: branch.points[0], in: course) else { return branch }
             var branch = branch
@@ -225,7 +250,7 @@ struct RiverDraft {
 
     /// Adds the branch and turns the controls to it.
     mutating func addBranch(from start: CGPoint, to end: CGPoint?) {
-        isAddingBranch = false
+        adding = nil
         let branched = branching(from: start, to: end)
         guard branched.channels.count > network.channels.count else { return }
         add(branched)
@@ -251,6 +276,50 @@ struct RiverDraft {
         }
         add(RiverNetwork(kept))
         select(channel: parent)
+    }
+
+    // MARK: Islands
+
+    /// The river with an island by a point, on whichever channel is nearest; nil if there's no room.
+    func placingIsland(at point: CGPoint) -> (network: RiverNetwork, channel: Int)? {
+        guard let nearest = network.nearest(to: point)?.channel else { return nil }
+        var channels = network.channels
+        let channel = channels[nearest]
+        let course = RiverCourse.places(through: channel.points, brush: channel.brush, style: channel.style)
+        guard let placed = PlacedIsland(near: point, in: course, isReversed: channel.style.isReversed) else { return nil }
+        channels[nearest].islands.append(placed.island)
+        return (RiverNetwork(channels), nearest)
+    }
+
+    /// Adds the island and selects it.
+    mutating func addIsland(at point: CGPoint) {
+        adding = nil
+        guard let placed = placingIsland(at: point) else { return }
+        add(placed.network)
+        select(channel: placed.channel)
+        island = points.isEmpty ? nil : placed.network.channels[placed.channel].islands.count - 1
+    }
+
+    /// The river with one of the channel's islands moved or resized.
+    func changing(island index: Int, to island: RiverIsland) -> RiverNetwork {
+        var channels = network.channels
+        channels[channel].islands[index] = island
+        return RiverNetwork(channels)
+    }
+
+    /// Moves or resizes an island, and selects it. One only tapped is selected, with nothing to undo.
+    mutating func change(island index: Int, to new: RiverIsland) {
+        if current?.islands[index] != new { add(changing(island: index, to: new)) }
+        point = nil
+        island = index
+    }
+
+    mutating func removeIsland() {
+        guard let island else { return }
+        var channels = network.channels
+        channels[channel].islands.remove(at: island)
+        add(RiverNetwork(channels))
+        self.island = nil
     }
 
     // MARK: Settings
@@ -341,7 +410,7 @@ struct RiverDraft {
     /// Whether it makes any difference which way the channel flows.
     var hasDirection: Bool {
         guard let current else { return false }
-        return (0..<current.segmentCount).contains { current.style.widening(ofSegment: $0, of: current.segmentCount) > 0 }
+        return !current.islands.isEmpty || (0..<current.segmentCount).contains { current.style.widening(ofSegment: $0, of: current.segmentCount) > 0 }
     }
 
     private static func newSeed() -> Int { Int.random(in: 0..<1_000_000) }

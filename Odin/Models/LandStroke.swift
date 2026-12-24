@@ -23,6 +23,8 @@ struct LandStroke: Codable, Equatable, Sendable {
     private(set) var river: RiverStyle?
     /// The branches of a river. Nil on those saved before there were any.
     private var branches: [RiverChannel]?
+    /// Those of the river itself; its branches have their own. Nil on rivers saved before there were any.
+    private var islands: [RiverIsland]?
 
     init(brush: LandBrush, isEraser: Bool = false) {
         self.brush = brush
@@ -40,6 +42,7 @@ struct LandStroke: Codable, Equatable, Sendable {
         // Every point is kept, however close, as segments go by their number.
         points = river.points.map(Self.rounded)
         self.river = river.style
+        if !river.islands.isEmpty { islands = river.islands }
         guard !branches.isEmpty else { return }
         self.branches = branches.map { branch in
             var branch = branch
@@ -51,7 +54,7 @@ struct LandStroke: Codable, Equatable, Sendable {
     /// The river itself and then its branches; none for anything else.
     var channels: [RiverChannel] {
         guard let river else { return [] }
-        return [RiverChannel(points: points, brush: brush, style: river)] + (branches ?? [])
+        return [RiverChannel(points: points, brush: brush, style: river, islands: islands ?? [])] + (branches ?? [])
     }
 
     /// Whether it takes land away rather than adding it.

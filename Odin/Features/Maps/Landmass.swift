@@ -4,6 +4,7 @@ import CoreGraphics
 /// land so far and the eraser takes away from it. The result is one outline around all of it.
 enum Landmass {
     static func applying(_ stroke: LandStroke, to land: CGPath) -> CGPath {
+        guard stroke.river == nil else { return RiverBanks.cut(RiverNetwork(stroke.channels), through: land) }
         let outline = Coastline.outline(of: stroke)
         return stroke.isEraser ? land.subtracting(outline) : land.union(outline)
     }
