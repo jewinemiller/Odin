@@ -1,185 +1,252 @@
 import CoreGraphics
 import Foundation
 
-/// What of an island a finger has hold of: the island itself, or a handle that sets its size.
+/// What of an island a finger has hold of: the island itself, the handle that sets its size, or one
+/// of the points of its edge.
 enum IslandGrip {
     case body
-    case length
-    case width
+    case size
+    case edge(Int)
 }
 
-/// An island where it really lies: along the course of its channel, following its bends, with water
-/// down both sides.
+/// An island where it really lies: turned to the way its channel runs there.
 struct PlacedIsland {
     let island: RiverIsland
-    /// Down its middle, each as wide as the island is there.
-    let places: [RiverPlace]
-    /// How wide the river must be at each of those to pass on both sides.
-    fileprivate let waterWidths: [Double]
-    /// Where the first of those is in the channel's course.
-    fileprivate let start: Int
-    /// The channel's course with no islands in it.
+    /// All round its shore, before that's roughened.
+    let shore: [CGPoint]
+    /// The same as it's seen, roughened, and the points that shape it.
+    let outline: [CGPoint]
+    let edge: [CGPoint]
+    /// How much water there is at least between it and a bank, which gives way only where there's
+    /// less. An island wider than the river has more, so the river really flows round it.
+    let passage: Double
+    /// The place on its channel it's kept by.
+    let place: RiverPlace
     private let course: [RiverPlace]
-    private let length: Double
-    /// How far off the middle of the river it goes when it's right to one side.
-    private let sway: Double
+    private let frame: Frame
 
-    /// Nil when the channel is too short to have any.
-    init?(_ island: RiverIsland, in course: [RiverPlace], isReversed: Bool) {
-        guard course.count > 8 else { return nil }
-        let run = zip(course, course.dropFirst()).reduce(0) { $0 + $1.0.point.distance(to: $1.1.point) }
-        let spacing = max(run / Double(course.count - 1), 0.01)
-        let reach = min(max(Int(island.length / 2 / spacing), 2), (course.count - 1) / 2)
-        let marked = course.firstIndex { $0.mark >= island.mark } ?? course.count - 1
-        let middle = min(max(marked, reach), course.count - 1 - reach)
-
-        var places: [RiverPlace] = []
-        var waterWidths: [Double] = []
-        var sway = 0.0
-        for index in (middle - reach)...(middle + reach) {
-            let river = course[index]
-            let part = Double(index - middle + reach) / Double(reach * 2)
-            let width = island.width * Self.fullness(at: isReversed ? 1 - part : part)
-            let water = max(river.brush.width, width + river.brush.width * 0.84)
-            let room = (water - width) / 2 - min(river.brush.width * 0.2, 6)
-            if index == middle { sway = room }
-            let across = Self.across(course, at: index)
-            places.append(RiverPlace(
-                point: CGPoint(x: river.point.x + across.dx * room * island.side, y: river.point.y + across.dy * room * island.side),
-                brush: river.brush.widened(to: width),
-                mark: river.mark,
-                segment: river.segment
-            ))
-            waterWidths.append(water)
-        }
+    /// Nil when the channel or the island has too few points to be one.
+    init?(_ island: RiverIsland, in course: [RiverPlace], brush: LandBrush) {
+        guard course.count > 1, island.edge.count > 2 else { return nil }
+        let index = course.firstIndex { $0.mark >= island.mark } ?? course.count - 1
+        let frame = Frame(course, at: index).moved(across: island.offset)
         self.island = island
-        self.places = places
-        self.waterWidths = waterWidths
         self.course = course
-        self.sway = sway
-        start = middle - reach
-        length = Double(reach * 2) * spacing
+        self.frame = frame
+        let place = course[index]
+        self.place = place
+        let shore = Self.smooth(island.edge)
+        self.shore = shore.map(frame.onPage)
+
+        let widest = course.map(\.brush.width).max() ?? brush.width
+        func roughened(_ points: [CGPoint]) -> [CGPoint] { Coastline.roughened(points.map(frame.onPage), brush: brush, widest: widest, local: place.brush) }
+        outline = roughened(shore)
+        edge = roughened(island.edge)
+
+        let least = Self.passage(of: place.brush.width)
+        let across = (shore.map(\.y).max() ?? 0) - (shore.map(\.y).min() ?? 0)
+        let excess = min(max((across / place.brush.width - 1) / 1.5, 0), 1)
+        passage = least + max(place.brush.width * 0.55 - least, 0) * excess
     }
 
-    /// An island where a river is tapped, of a size to suit it there.
-    init?(near point: CGPoint, in course: [RiverPlace], isReversed: Bool) {
-        guard let place = RiverNetwork.nearest(to: point, in: course) else { return nil }
-        let river = place.brush.width
-        let width = min(max(river * 0.9, 8), 8 + river * 0.3)
-        self.init(RiverIsland(mark: place.mark, length: width * 3, width: width), in: course, isReversed: isReversed)
-        guard let middled = moved(to: point) else { return }
-        self.init(middled, in: course, isReversed: isReversed)
-    }
-
-    /// How much of its width an island has part of the way down it: fullest towards the end the
-    /// river meets first, with a longer tail behind.
-    private static func fullness(at part: Double) -> Double { pow(max(sin(.pi * pow(part, 0.8)), 0), 0.8) }
-
-    /// The way across a course at one of its places.
-    private static func across(_ course: [RiverPlace], at index: Int) -> CGVector {
-        let (before, after) = (course[max(index - 4, 0)].point, course[min(index + 4, course.count - 1)].point)
-        let size = max(before.distance(to: after), 0.0001)
-        return CGVector(dx: -(after.y - before.y) / size, dy: (after.x - before.x) / size)
-    }
+    /// The least water beside an island in a river so wide.
+    fileprivate static func passage(of width: Double) -> Double { min(max(width * 0.28, 2.4), 8) }
 
     // MARK: Touching
 
-    private var middle: Int { places.count / 2 }
-
     /// How far outside the island a point is; 0 on it.
     func distance(to point: CGPoint) -> Double {
-        places.map { max($0.point.distance(to: point) - $0.brush.width / 2, 0) }.min() ?? .infinity
+        let path = CGMutablePath()
+        path.addLines(between: outline)
+        path.closeSubpath()
+        return path.contains(point) ? 0 : outline.map { $0.distance(to: point) }.min() ?? .infinity
     }
 
-    /// Where the handle for its length or width is, just outside its edge by the same distance on
-    /// screen at any zoom. The body's is its middle.
-    func handle(_ grip: IslandGrip, zoom: Double) -> CGPoint {
-        let from = edge(grip)
-        let way = way(grip)
-        let gap = grip == .body ? 0 : 16 / zoom
-        return CGPoint(x: from.x + way.dx * gap, y: from.y + way.dy * gap)
+    /// The end of the island the handle for its size is off.
+    var tip: CGPoint { outline.max { frame.local($0).x < frame.local($1).x } ?? place.point }
+
+    /// Just past the tip, by the same distance on screen at any zoom.
+    func sizeHandle(zoom: Double) -> CGPoint {
+        CGPoint(x: tip.x + frame.along.dx * 24 / zoom, y: tip.y + frame.along.dy * 24 / zoom)
     }
 
-    /// Where a handle's line leaves the island.
-    func edge(_ grip: IslandGrip) -> CGPoint {
-        let place = places[grip == .length ? places.count - 1 : middle]
-        guard grip == .width else { return place.point }
-        let way = way(grip)
-        return CGPoint(x: place.point.x + way.dx * place.brush.width / 2, y: place.point.y + way.dy * place.brush.width / 2)
+    /// Whether the points of its edge are far enough apart on screen to be picked up.
+    func canReshape(zoom: Double) -> Bool {
+        let round = zip(edge, edge.dropFirst() + edge.prefix(1)).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+        return round / Double(edge.count) * zoom > 24
     }
 
-    /// The way a handle pulls.
-    private func way(_ grip: IslandGrip) -> CGVector {
-        let across = Self.across(course, at: start + (grip == .length ? places.count - 1 : middle))
-        return grip == .length ? CGVector(dx: across.dy, dy: -across.dx) : across
-    }
-
-    /// All round its edge, before that's roughened.
-    var rim: [CGPoint] {
-        func side(_ sign: Double) -> [CGPoint] {
-            places.indices.map { index in
-                let (place, across) = (places[index], Self.across(course, at: start + index))
-                let half = place.brush.width / 2 * sign
-                return CGPoint(x: place.point.x + across.dx * half, y: place.point.y + across.dy * half)
-            }
-        }
-        return side(1) + side(-1).reversed()
-    }
-
-    /// The island once a grip on it is dragged some way.
-    func dragged(_ grip: IslandGrip, by drag: CGVector) -> RiverIsland {
-        let way = way(grip)
-        let pull = 2 * (drag.dx * way.dx + drag.dy * way.dy)
+    /// The island once a grip on it is dragged from one place to another.
+    func dragged(_ grip: IslandGrip, from start: CGPoint, to end: CGPoint) -> RiverIsland {
+        let drag = CGVector(dx: end.x - start.x, dy: end.y - start.y)
         var changed = island
         switch grip {
         case .body:
-            let centre = edge(.body)
-            return moved(to: CGPoint(x: centre.x + drag.dx, y: centre.y + drag.dy)) ?? island
-        case .length:
-            changed.length = min(max(length + pull, RiverIsland.lengths.lowerBound), RiverIsland.lengths.upperBound)
-        case .width:
-            changed.width = min(max(island.width + pull, RiverIsland.widths.lowerBound), RiverIsland.widths.upperBound)
+            changed.settle(near: CGPoint(x: frame.point.x + drag.dx, y: frame.point.y + drag.dy), in: course)
+        case .size:
+            let length = max(frame.local(tip).x, 1)
+            let pull = drag.dx * frame.along.dx + drag.dy * frame.along.dy
+            let size = island.edge.map { hypot($0.x, $0.y) }.max() ?? 1
+            let scale = min(max((length + pull) / length, 3 / size), 300 / size)
+            changed.edge = island.edge.map { CGPoint(x: $0.x * scale, y: $0.y * scale) }
+        case .edge(let index):
+            let point = frame.onPage(island.edge[index])
+            changed.edge[index] = frame.local(CGPoint(x: point.x + drag.dx, y: point.y + drag.dy))
         }
         return changed
     }
 
-    /// The island moved along the river, and to either side of it, to be as near a point as it can.
-    private func moved(to point: CGPoint) -> RiverIsland? {
-        guard let index = course.indices.min(by: { course[$0].point.distance(to: point) < course[$1].point.distance(to: point) }) else { return nil }
-        let (place, across) = (course[index], Self.across(course, at: index))
-        let offset = (point.x - place.point.x) * across.dx + (point.y - place.point.y) * across.dy
-        var moved = island
-        moved.mark = place.mark
-        // In a thin river the whole way across is a longer drag, so a finger's wobble doesn't show.
-        moved.side = min(max(offset / max(sway, 12), -1), 1)
-        return moved
-    }
-}
+    // MARK: Shape
 
-private extension LandBrush {
-    /// This brush at another width. Wider, its banks are no more uneven than they were, or they
-    /// could close the narrow water beside an island.
-    func widened(to width: Double) -> LandBrush {
-        LandBrush(width: width, roughness: roughness * min(self.width / max(width, 0.01), 1))
-    }
-}
-
-extension [PlacedIsland] {
-    /// A course, wide enough to pass on both sides of the islands in it.
-    func parting(_ course: [RiverPlace]) -> [RiverPlace] {
-        var course = course
-        for island in self {
-            for (index, water) in island.waterWidths.enumerated() {
-                let place = course[island.start + index]
-                guard water > place.brush.width else { continue }
-                course[island.start + index] = RiverPlace(
-                    point: place.point,
-                    brush: place.brush.widened(to: water),
-                    mark: place.mark,
-                    segment: place.segment
-                )
+    /// A smooth closed line through the points of an edge.
+    fileprivate static func smooth(_ edge: [CGPoint]) -> [CGPoint] {
+        let count = edge.count
+        return edge.indices.flatMap { index in
+            (0..<10).map { step in
+                CGPoint.between(edge[(index + count - 1) % count], edge[index], edge[(index + 1) % count], edge[(index + 2) % count], at: Double(step) / 10)
             }
         }
-        return course
+    }
+
+    /// Directions at a place on a course, and points as seen from there: x along it and y across.
+    fileprivate struct Frame {
+        var point: CGPoint
+        let along: CGVector
+        var across: CGVector { CGVector(dx: -along.dy, dy: along.dx) }
+
+        init(_ course: [RiverPlace], at index: Int) {
+            // Over a stretch either side, so an island doesn't twitch round with every small bend.
+            let reach = max(Int(course[index].brush.width), 8)
+            let (before, after) = (course[max(index - reach, 0)].point, course[min(index + reach, course.count - 1)].point)
+            let size = max(before.distance(to: after), 0.0001)
+            point = course[index].point
+            along = CGVector(dx: (after.x - before.x) / size, dy: (after.y - before.y) / size)
+        }
+
+        func moved(across offset: Double) -> Frame {
+            var frame = self
+            frame.point = onPage(CGPoint(x: 0, y: offset))
+            return frame
+        }
+
+        func onPage(_ local: CGPoint) -> CGPoint {
+            CGPoint(x: point.x + along.dx * local.x + across.dx * local.y, y: point.y + along.dy * local.x + across.dy * local.y)
+        }
+
+        func local(_ page: CGPoint) -> CGPoint {
+            let (x, y) = (page.x - point.x, page.y - point.y)
+            return CGPoint(x: x * along.dx + y * along.dy, y: x * across.dx + y * across.dy)
+        }
+    }
+}
+
+// MARK: - Making islands
+
+extension RiverIsland {
+    /// An island drawn round its edge with a finger. A line rather than a loop gives a natural
+    /// island as long as it, and a tap one of a size to suit the river.
+    init?(drawn line: [CGPoint], in course: [RiverPlace], isReversed: Bool, seed: Int) {
+        guard let first = line.first, course.count > 1 else { return nil }
+        let (xs, ys) = (line.map(\.x), line.map(\.y))
+        let (left, right, top, bottom) = (xs.min() ?? 0, xs.max() ?? 0, ys.min() ?? 0, ys.max() ?? 0)
+        let middle = CGPoint(x: (left + right) / 2, y: (top + bottom) / 2)
+        let across = hypot(right - left, bottom - top)
+        guard across > 0, line.count > 4, Self.area(of: line) > across * across * 0.06 else {
+            self.init(near: across > 0 ? middle : first, length: across > 0 ? across : nil, in: course, isReversed: isReversed, seed: seed)
+            return
+        }
+        self.init(edge: Self.simplified(line), around: middle, in: course)
+    }
+
+    /// An island like those rivers make, no two alike: long or stubby, tapering, bowed, and uneven.
+    private init(near point: CGPoint, length: Double?, in course: [RiverPlace], isReversed: Bool, seed: Int) {
+        let index = Self.nearest(to: point, in: course)
+        let river = course[index].brush.width
+        let width = max(min((river - 2 * PlacedIsland.passage(of: river)) * 0.85, river * 0.4), 3.5)
+        let stretch = 2 + 2.5 * Self.random(0, seed)
+        let shape = Self.naturalEdge(length: length ?? width * stretch, width: length.map { min($0 / stretch, width * 1.6) } ?? width, seed: seed)
+
+        // Laid along the river, so it follows a bend.
+        let spacing = max(course[max(index - 1, 0)].point.distance(to: course[min(index + 1, course.count - 1)].point) / 2, 0.1)
+        let edge = shape.map { place in
+            let x = isReversed ? -place.x : place.x
+            let steps = min(max(index + Int((x / spacing).rounded()), 0), course.count - 1)
+            return PlacedIsland.Frame(course, at: steps).onPage(CGPoint(x: x - Double(steps - index) * spacing, y: place.y))
+        }
+        self.init(edge: edge, around: course[index].point, in: course)
+        settle(near: point, in: course)
+    }
+
+    /// An edge on the page, kept by the nearest place on a course.
+    private init(edge: [CGPoint], around middle: CGPoint, in course: [RiverPlace]) {
+        let place = course[Self.nearest(to: middle, in: course)]
+        var frame = PlacedIsland.Frame(course, at: Self.nearest(to: middle, in: course))
+        frame.point = middle
+        self.init(mark: place.mark, edge: edge.map(frame.local))
+        settle(near: middle, in: course)
+    }
+
+    /// Moves it as near a point as it can be while staying in the river. If it's too big to fit it
+    /// can still go to either side, and the bank there gives way.
+    fileprivate mutating func settle(near point: CGPoint, in course: [RiverPlace]) {
+        let index = Self.nearest(to: point, in: course)
+        let width = course[index].brush.width
+        let shore = PlacedIsland.smooth(edge).map(\.y)
+        let room = max(width / 2 - PlacedIsland.passage(of: width), 0)
+        let limits = [room - (shore.max() ?? 0), -room - (shore.min() ?? 0)]
+        mark = course[index].mark
+        offset = min(max(PlacedIsland.Frame(course, at: index).local(point).y, limits.min() ?? 0), limits.max() ?? 0)
+    }
+
+    private static func nearest(to point: CGPoint, in course: [RiverPlace]) -> Int {
+        course.indices.min { course[$0].point.distance(to: point) < course[$1].point.distance(to: point) } ?? 0
+    }
+
+    /// From 0 to 1, fixed for each purpose.
+    private static func random(_ purpose: Int, _ seed: Int) -> Double { (MapNoise.value(purpose, 7, seed) + 1) / 2 }
+
+    /// The edge of a natural island about its middle, with its river flowing along x.
+    static func naturalEdge(length: Double, width: Double, seed: Int) -> [CGPoint] {
+        // Mostly fuller at the end the river meets first, with a tail behind.
+        let taper = -0.65 + 0.95 * random(1, seed)
+        let bow = (random(2, seed) - 0.5) * 0.9
+        let count = 8
+        return (0..<count).map { index in
+            let angle = (Double(index) + 0.5 * (random(10 + index, seed) - 0.5)) / Double(count) * 2 * .pi
+            let (x, y) = (cos(angle), sin(angle))
+            let uneven = 0.65 + 0.55 * random(30 + index, seed)
+            return CGPoint(x: x * length / 2, y: (y * (1 + taper * x) * uneven + bow * (0.5 - x * x)) * width / 2)
+        }
+    }
+
+    // MARK: Drawn edges
+
+    private static func area(of loop: [CGPoint]) -> Double {
+        abs(zip(loop, loop.dropFirst() + loop.prefix(1)).reduce(0) { $0 + $1.0.x * $1.1.y - $1.1.x * $1.0.y }) / 2
+    }
+
+    /// The few points of a drawn loop that give it its shape.
+    private static func simplified(_ loop: [CGPoint]) -> [CGPoint] {
+        guard let first = loop.first, let far = loop.indices.max(by: { loop[$0].distance(to: first) < loop[$1].distance(to: first) }) else { return loop }
+        let size = loop[far].distance(to: first)
+        var tolerance = size * 0.03
+        while true {
+            let edge = simplified(loop[...far], tolerance: tolerance).dropLast() + simplified(loop[far...] + [first], tolerance: tolerance).dropLast()
+            if edge.count <= 14 { return edge.count > 3 ? Array(edge) : stride(from: 0, to: loop.count, by: max(loop.count / 6, 1)).map { loop[$0] } }
+            tolerance *= 1.3
+        }
+    }
+
+    /// Drops points within a distance of the line between those kept (Ramer–Douglas–Peucker).
+    private static func simplified(_ line: ArraySlice<CGPoint>, tolerance: Double) -> [CGPoint] {
+        guard let first = line.first, let last = line.last, line.count > 2 else { return Array(line) }
+        let length = first.distance(to: last)
+        func distance(_ point: CGPoint) -> Double {
+            guard length > 0.001 else { return point.distance(to: first) }
+            return abs((last.x - first.x) * (first.y - point.y) - (first.x - point.x) * (last.y - first.y)) / length
+        }
+        guard let split = line.indices.max(by: { distance(line[$0]) < distance(line[$1]) }), distance(line[split]) > tolerance,
+              split > line.startIndex, split < line.endIndex - 1 else { return [first, last] }
+        return simplified(line[...split], tolerance: tolerance).dropLast() + simplified(line[split...], tolerance: tolerance)
     }
 }

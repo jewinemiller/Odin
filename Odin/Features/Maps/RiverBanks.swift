@@ -17,15 +17,27 @@ enum RiverBanks {
     /// Some land with a river cut through it, and the river's islands.
     static func cut(_ river: RiverNetwork, through land: CGPath) -> CGPath {
         let cut = land.subtracting(outline(of: river))
-        let islands = CGMutablePath()
-        for island in river.islands.joined() {
-            guard let island else { continue }
-            // Its ends come to nothing, which has no outline.
-            let places = island.places.filter { $0.brush.width > 0.3 }
-            islands.addPath(outline(along: places, brush: LandBrush(width: island.island.width, roughness: 0)))
+        var islands: CGPath = CGMutablePath()
+        var water: CGPath = CGMutablePath()
+        for (index, placed) in river.islands.enumerated() {
+            let widest = widest(river.courses[index], brush: river.channels[index].brush)
+            for island in placed.compactMap(\.self) {
+                let shore = CGMutablePath()
+                shore.addLines(between: island.shore)
+                shore.closeSubpath()
+                // Moved by the same noise as the banks by it, so the water between stays open.
+                func roughen(_ path: CGPath) -> CGPath {
+                    Coastline.roughen(path.normalized().flattened(threshold: 0.2), brush: river.channels[index].brush, widest: widest) { _ in island.place.brush }
+                }
+                let around = shore.copy(strokingWithWidth: island.passage * 2, lineCap: .round, lineJoin: .round, miterLimit: 1)
+                water = water.union(roughen(shore.union(around)))
+                islands = islands.union(roughen(shore))
+            }
         }
-        return islands.isEmpty ? cut : cut.union(islands)
+        return islands.isEmpty ? cut : cut.subtracting(water).union(islands)
     }
+
+    private static func widest(_ course: [RiverPlace], brush: LandBrush) -> Double { course.map(\.brush.width).max() ?? brush.width }
 
     /// The outline of a river's water, islands and all. Its pieces overlap, so fill it with the winding rule.
     private static func outline(of river: RiverNetwork) -> CGPath {
@@ -38,7 +50,7 @@ enum RiverBanks {
 
     private static func outline(along course: [RiverPlace], brush: LandBrush) -> CGPath {
         let outline = CGMutablePath()
-        let widest = course.map(\.brush.width).max() ?? brush.width
+        let widest = widest(course, brush: brush)
         let sections = course.indices.map { section(at: $0, of: course) }
         for start in stride(from: 0, to: max(sections.count - 1, 0), by: pieceLength) {
             let piece = sections[start...min(start + pieceLength, sections.count - 1)]

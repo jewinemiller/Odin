@@ -223,12 +223,13 @@ final class MapPageView: UIView {
                 addDot(at: point, radius: isSelected ? 8 : 6, to: isSelected ? selected : dots)
             }
             if let island = river.selectedIsland {
-                segment.addLines(between: island.rim)
+                segment.addLines(between: island.outline)
                 segment.closeSubpath()
-                for grip in [IslandGrip.length, .width] {
-                    let handle = island.handle(grip, zoom: zoom)
-                    segment.addLines(between: [island.edge(grip), handle])
-                    selected.addRect(CGRect(x: handle.x - 6 / zoom, y: handle.y - 6 / zoom, width: 12 / zoom, height: 12 / zoom))
+                let handle = island.sizeHandle(zoom: zoom)
+                segment.addLines(between: [island.tip, handle])
+                selected.addRect(CGRect(x: handle.x - 6 / zoom, y: handle.y - 6 / zoom, width: 12 / zoom, height: 12 / zoom))
+                if island.canReshape(zoom: zoom) {
+                    for point in island.edge { addDot(at: point, radius: 4.5, to: selected) }
                 }
             }
         }
@@ -240,10 +241,22 @@ final class MapPageView: UIView {
             }
             segmentLine.path = segment
             segmentLine.lineWidth = (river?.island == nil ? 3 : 1.5) / zoom
-            for (marks, path, width) in [(otherTethers, othersTies, 1), (tethers, ties, 1), (otherDots, othersDots, 1.5), (courseDots, dots, 1.5), (selectedDot, selected, 2.5)] {
+            selectedDot.path = selected
+            selectedDot.lineWidth = (river?.island == nil ? 2.5 : 1.5) / zoom
+            for (marks, path, width) in [(otherTethers, othersTies, 1), (tethers, ties, 1), (otherDots, othersDots, 1.5), (courseDots, dots, 1.5)] {
                 marks.path = path
                 marks.lineWidth = width / zoom
             }
+        }
+    }
+
+    /// Shows the line being drawn round a new island.
+    func showIslandLine(_ line: [CGPoint], zoom: CGFloat) {
+        let path = CGMutablePath()
+        path.addLines(between: line)
+        withoutAnimation {
+            segmentLine.path = path
+            segmentLine.lineWidth = 2.5 / zoom
         }
     }
 

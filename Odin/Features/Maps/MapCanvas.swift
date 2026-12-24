@@ -120,7 +120,7 @@ final class MapCanvasController: Identifiable {
         canvas.riverAt = { [weak self] in self?.riverIndex(at: $0, reach: $1) }
         canvas.onPick = { [weak self] in self?.pick($0) }
         canvas.onBranch = { [weak self] in self?.setBranch(from: $0, to: $1, isFinal: $2) }
-        canvas.onPlaceIsland = { [weak self] in self?.placeIsland(at: $0, isFinal: $1) }
+        canvas.onDrawIsland = { [weak self] line in self?.changeRiver { $0.addIsland(drawn: line) } }
         canvas.onIsland = { [weak self] in self?.setIsland($0, to: $1, isFinal: $2) }
         self.canvas = canvas
         canvas.page.styleRipples(ripples)
@@ -299,11 +299,12 @@ final class MapCanvasController: Identifiable {
         var found: (index: Int, distance: CGFloat)?
         for (index, stroke) in strokes.enumerated() where stroke.river != nil {
             let river = RiverNetwork(stroke.channels)
-            let distances = river.courses.joined().map { (point: $0.point, distance: max($0.point.distance(to: place) - $0.brush.width / 2, 0)) }
+            let isOnIsland = river.island(near: place, reach: 0) != nil
+            let distances = river.courses.joined().map { (point: $0.point, distance: isOnIsland ? 0 : max($0.point.distance(to: place) - $0.brush.width / 2, 0)) }
             guard let nearest = distances.min(by: { $0.distance < $1.distance }) else { continue }
             // Land drawn over a river hides it, unless it's an island. Of rivers that cross, the latest is picked.
             guard nearest.distance < reach, nearest.distance <= found?.distance ?? reach,
-                  !land.contains(nearest.point) || river.island(near: nearest.point, reach: 1) != nil else { continue }
+                  isOnIsland || !land.contains(nearest.point) || river.island(near: nearest.point, reach: 1) != nil else { continue }
             found = (index, nearest.distance)
         }
         return found?.index
@@ -341,13 +342,7 @@ final class MapCanvasController: Identifiable {
         showRiver(as: river.branching(from: start, to: end))
     }
 
-    /// Follows an island as it's placed.
-    private func placeIsland(at place: CGPoint, isFinal: Bool) {
-        guard !isFinal else { return changeRiver { $0.addIsland(at: place) } }
-        showRiver(as: river.placingIsland(at: place)?.network)
-    }
-
-    /// Follows an island as it's moved or resized.
+    /// Follows an island as it's moved, resized or reshaped.
     private func setIsland(_ index: Int, to island: RiverIsland, isFinal: Bool) {
         guard !isFinal else { return changeRiver { $0.change(island: index, to: island) } }
         showRiver(as: river.changing(island: index, to: island))
@@ -503,9 +498,9 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     /// Called as a branch is placed, with where it starts, where it ends once that's known, and
     /// whether that's done.
     var onBranch: ((CGPoint, CGPoint?, Bool) -> Void)?
-    /// Called as an island is placed, with where, and whether that's done.
-    var onPlaceIsland: ((CGPoint, Bool) -> Void)?
-    /// Called as one of the channel's islands is moved, resized or tapped, and whether that's done.
+    /// Called with the line drawn round a new island, or where one was tapped.
+    var onDrawIsland: (([CGPoint]) -> Void)?
+    /// Called as one of the channel's islands is moved, resized, reshaped or tapped, and whether that's done.
     var onIsland: ((Int, RiverIsland, Bool) -> Void)?
     /// Called with the river's points as one is set, moved or tapped, which one, and whether that's done.
     var onWaypoints: (([CGPoint], Int?, Bool) -> Void)?
@@ -524,6 +519,8 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private static let dragDistance: CGFloat = 6
     /// How near a point it must be, on screen, to pick that up rather than the island it's on.
     private static let pointOnIslandReach: CGFloat = 12
+    /// How near it must be to a point of the selected island's edge, on screen, to pick that up.
+    private static let edgeReach: CGFloat = 16
     /// How near it must be to an island, on screen, to pick that up.
     private static let islandReach: CGFloat = 6
     /// How near it must be to a river, on screen, to pick that up.
@@ -546,9 +543,9 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
     private var touchedTarget: RiverTarget?
     /// The branch being placed.
     private var placedBranch: (start: CGPoint, end: CGPoint?)?
-    /// Where the island being placed is.
-    private var placedIsland: CGPoint?
-    /// The island being moved or resized, as it was, and as it is once it's dragged.
+    /// The line drawn so far round a new island.
+    private var drawnIsland: [CGPoint]?
+    /// The island being moved, resized or reshaped, as it was, and as it is once it's dragged.
     private var heldIsland: HeldIsland?
     /// Whether the stroke is certain, so panning and zooming are held off until it ends.
     private var isCommitted = false
@@ -630,7 +627,7 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         }
         let nearest = river.network.nearest(to: place)
         if river.adding == .island {
-            placedIsland = place
+            drawnIsland = [place]
             return
         }
         if river.adding == .branch {
@@ -668,8 +665,12 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
         func distance(_ point: CGPoint) -> CGFloat { point.distance(to: place) * zoomScale }
         let toPoint = river.network.channels.flatMap(\.points).map(distance).min() ?? .infinity
         if let index = river.island, let island = river.selectedIsland {
-            let handles = [IslandGrip.length, .width].map { (grip: $0, distance: distance(island.handle($0, zoom: zoomScale))) }
-            if let nearest = handles.min(by: { $0.distance < $1.distance }), nearest.distance < min(Self.waypointReach, toPoint) {
+            var handles = [(grip: IslandGrip.size, distance: distance(island.sizeHandle(zoom: zoomScale)), reach: Self.waypointReach)]
+            if island.canReshape(zoom: zoomScale) {
+                handles += island.edge.enumerated().map { (grip: .edge($0.offset), distance: distance($0.element), reach: Self.edgeReach) }
+            }
+            let inReach = handles.filter { $0.distance < min($0.reach, toPoint) }
+            if let nearest = inReach.min(by: { $0.distance < $1.distance }) {
                 heldIsland = HeldIsland(index: index, grip: nearest.grip, original: island, start: place)
                 return true
             }
@@ -716,16 +717,16 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             onBranch?(branch.start, touch.preciseLocation(in: page), false)
             return
         }
-        if placedIsland != nil {
-            let place = touch.preciseLocation(in: page)
-            placedIsland = place
-            onPlaceIsland?(place, false)
+        if let line = drawnIsland {
+            guard isDragged || line.count > 1 else { return }
+            for step in event?.coalescedTouches(for: touch) ?? [touch] { drawnIsland?.append(step.preciseLocation(in: page)) }
+            page.showIslandLine(drawnIsland ?? line, zoom: zoomScale)
             return
         }
         if let held = heldIsland {
             guard isDragged || held.changed != nil else { return }
             let place = touch.preciseLocation(in: page)
-            let changed = held.original.dragged(held.grip, by: CGVector(dx: place.x - held.start.x, dy: place.y - held.start.y))
+            let changed = held.original.dragged(held.grip, from: held.start, to: place)
             heldIsland?.changed = changed
             onIsland?(held.index, changed, false)
             return
@@ -759,10 +760,10 @@ final class MapCanvasView: UIScrollView, UIScrollViewDelegate {
             onBranch?(branch.start, branch.end, true)
             return
         }
-        if let place = placedIsland {
-            placedIsland = nil
-            guard isKept else { return onWaypoints?(waypoints, nil, false) ?? () }
-            onPlaceIsland?(place, true)
+        if let line = drawnIsland {
+            drawnIsland = nil
+            guard isKept else { return showRiverMarks() }
+            onDrawIsland?(line)
             return
         }
         if let held = heldIsland {
