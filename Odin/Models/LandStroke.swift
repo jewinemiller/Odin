@@ -3,7 +3,7 @@ import Foundation
 
 /// How the land brush draws: how wide, and how jagged a coast it leaves.
 struct LandBrush: Codable, Equatable, Sendable {
-    static let widths: ClosedRange<Double> = 6...160
+    static let widths: ClosedRange<Double> = 0.5...160
 
     /// In the map page's points.
     var width: Double = 50
@@ -23,8 +23,8 @@ struct LandStroke: Codable, Equatable, Sendable {
     private(set) var river: RiverStyle?
     /// The branches of a river. Nil on those saved before there were any.
     private var branches: [RiverChannel]?
-    /// Those of the river itself; its branches have their own. Nil on rivers saved before there were any.
-    private var islands: [RiverIsland]?
+    /// The land drawn in a river and erased again, on top of it. Nil when there's none.
+    private var islandStrokes: [LandStroke]?
 
     init(brush: LandBrush, isEraser: Bool = false) {
         self.brush = brush
@@ -36,13 +36,13 @@ struct LandStroke: Codable, Equatable, Sendable {
         points.forEach { add($0) }
     }
 
-    /// A river and its branches.
-    init(river: RiverChannel, branches: [RiverChannel] = []) {
+    /// A river with its branches and what's drawn in it.
+    init(river: RiverChannel, branches: [RiverChannel] = [], islands: [LandStroke] = []) {
         self.init(brush: river.brush, isEraser: true)
         // Every point is kept, however close, as segments go by their number.
         points = river.points.map(Self.rounded)
         self.river = river.style
-        if !river.islands.isEmpty { islands = river.islands }
+        if !islands.isEmpty { islandStrokes = islands }
         guard !branches.isEmpty else { return }
         self.branches = branches.map { branch in
             var branch = branch
@@ -54,17 +54,26 @@ struct LandStroke: Codable, Equatable, Sendable {
     /// The river itself and then its branches; none for anything else.
     var channels: [RiverChannel] {
         guard let river else { return [] }
-        return [RiverChannel(points: points, brush: brush, style: river, islands: islands ?? [])] + (branches ?? [])
+        return [RiverChannel(points: points, brush: brush, style: river)] + (branches ?? [])
     }
+
+    var islands: [LandStroke] { islandStrokes ?? [] }
 
     /// Whether it takes land away rather than adding it.
     var isEraser: Bool { erases ?? false }
 
     /// Adds a point, skipping any too close to the last to matter.
     mutating func add(_ point: CGPoint) {
-        let spacing = max(brush.width * 0.05, 1)
+        let spacing = max(brush.width * 0.05, min(brush.width / 6, 1))
         if let last = points.last, hypot(point.x - last.x, point.y - last.y) < spacing { return }
         points.append(Self.rounded(point))
+    }
+
+    /// The same stroke with its points moved.
+    func moved(_ move: ([CGPoint]) -> [CGPoint]) -> LandStroke {
+        var moved = self
+        moved.points = move(points).map(Self.rounded)
+        return moved
     }
 
     /// Hundredths are finer than can be seen, and keep the saved map small.

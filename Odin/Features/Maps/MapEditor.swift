@@ -20,6 +20,9 @@ struct MapEditor: View {
     // Kept from one map to the next.
     @AppStorage("landBrushWidth") private var brushWidth = LandBrush().width
     @AppStorage("landBrushRoughness") private var brushRoughness = LandBrush().roughness
+    @AppStorage("islandBrushWidth") private var islandBrushWidth = 3.0
+    @AppStorage("islandBrushRoughness") private var islandBrushRoughness = LandBrush().roughness
+    @State private var isErasingIslands = false
     @State private var riverControlsHeight: CGFloat = 0
 
     /// A blank map opens ready to draw, any other ready to look around.
@@ -29,13 +32,25 @@ struct MapEditor: View {
         _mode = State(initialValue: controller.isBlank ? .draw : .pan)
     }
 
+    private var isEditingIslands: Bool { tool == .river && controller.river.isEditingIslands }
+
+    /// Islands have a brush of their own.
     private var brush: Binding<LandBrush> {
-        Binding {
-            LandBrush(width: brushWidth, roughness: brushRoughness)
+        let width = isEditingIslands ? $islandBrushWidth : $brushWidth
+        let roughness = isEditingIslands ? $islandBrushRoughness : $brushRoughness
+        return Binding {
+            LandBrush(width: width.wrappedValue, roughness: roughness.wrappedValue)
         } set: {
-            brushWidth = $0.width
-            brushRoughness = $0.roughness
+            width.wrappedValue = $0.width
+            roughness.wrappedValue = $0.roughness
         }
+    }
+
+    /// The tool whose brush is previewed; none for a river's course.
+    private var previewedTool: MapTool? {
+        guard tool == .river else { return tool }
+        guard isEditingIslands else { return nil }
+        return isErasingIslands ? .eraser : .land
     }
 
     private var showsRiverControls: Bool { tool == .river && mode == .draw }
@@ -46,7 +61,7 @@ struct MapEditor: View {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea(edges: .horizontal)
-            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, river: $controller.riverSettings, isAdjusting: $isAdjustingBrush)
+            BrushControls(controller: controller, mode: $mode, tool: $tool, brush: brush, isErasingIslands: $isErasingIslands, river: $controller.riverSettings, isAdjusting: $isAdjustingBrush)
         }
         .odinBackground()
         .defersSystemGestures(on: .all)
@@ -55,6 +70,7 @@ struct MapEditor: View {
         }
         .onChange(of: brush.wrappedValue, showPreview)
         .onChange(of: isAdjustingBrush, showPreview)
+        .onChange(of: isEditingIslands) { isErasingIslands = false }
         // Picking another tool keeps the river under way.
         .onChange(of: tool) { controller.finishRiver() }
         .onDisappear { controller.finish() }
@@ -76,10 +92,10 @@ struct MapEditor: View {
     @ViewBuilder
     private var canvas: some View {
         if controller.strokes != nil {
-            MapCanvas(controller: controller, mode: mode, tool: tool, brush: brush.wrappedValue, roomBelow: showsRiverControls ? riverControlsHeight : 0)
+            MapCanvas(controller: controller, mode: mode, tool: tool, brush: brush.wrappedValue, isErasingIslands: isErasingIslands, roomBelow: showsRiverControls ? riverControlsHeight : 0)
                 .accessibilityLabel("Map of \(map.title)")
                 .overlay {
-                    if showsPreview, mode == .draw, tool != .river { BrushPreview(tool: tool, brush: brush.wrappedValue, zoom: controller.zoom) }
+                    if showsPreview, mode == .draw, let previewedTool { BrushPreview(tool: previewedTool, brush: brush.wrappedValue, zoom: controller.zoom) }
                 }
                 .clipped()
                 .overlay(alignment: .bottom) {
